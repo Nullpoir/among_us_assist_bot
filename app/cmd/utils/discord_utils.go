@@ -1,27 +1,29 @@
 package utils
 
 import (
+	"errors"
 	"fmt"
 	"log"
 
 	"github.com/bwmarrin/discordgo"
 )
 
-func ChannelNameFromID(s *discordgo.Session, channelID string) (string, error) {
-	ch, err := s.State.Channel(channelID)
-	if err != nil {
-		ch, err := s.Channel(channelID)
-		if err != nil {
-			return "", err
-		}
+// ChannelNameFromID はチャンネルIDから名前を解決する。
+// キャッシュの失敗は REST に回すため、ここではキャッシュのエラーを返さない。
+func ChannelNameFromID(c DiscordClient, channelID string) (string, error) {
+	if ch, err := c.CachedChannel(channelID); err == nil {
 		return ch.Name, nil
+	}
+	ch, err := c.Channel(channelID)
+	if err != nil {
+		return "", err
 	}
 	return ch.Name, nil
 }
 
 // ChannelIDFromName はチャンネル名からIDを解決する
-func ChannelIDFromName(s *discordgo.Session, guildID string, channelName string) (string, error) {
-	guild, err := s.State.Guild(guildID)
+func ChannelIDFromName(c DiscordClient, guildID string, channelName string) (string, error) {
+	guild, err := c.CachedGuild(guildID)
 	if err != nil {
 		return "", fmt.Errorf("guild取得失敗: %w", err)
 	}
@@ -36,8 +38,8 @@ func ChannelIDFromName(s *discordgo.Session, guildID string, channelName string)
 }
 
 // RoleIDFromName はロール名からIDを解決する
-func RoleIDFromName(s *discordgo.Session, guildID string, roleName string) (string, error) {
-	guild, err := s.State.Guild(guildID)
+func RoleIDFromName(c DiscordClient, guildID string, roleName string) (string, error) {
+	guild, err := c.CachedGuild(guildID)
 	if err != nil {
 		return "", fmt.Errorf("guild取得失敗: %w", err)
 	}
@@ -52,8 +54,8 @@ func RoleIDFromName(s *discordgo.Session, guildID string, roleName string) (stri
 }
 
 // SetChannelSpeakPermission は指定ロールのSPEAK権限をトグルする
-func SetChannelSpeakPermission(s *discordgo.Session, channelID string, roleID string, mute bool) error {
-	ch, err := s.Channel(channelID)
+func SetChannelSpeakPermission(c DiscordClient, channelID string, roleID string, mute bool) error {
+	ch, err := c.Channel(channelID)
 	if err != nil {
 		return fmt.Errorf("チャンネル取得失敗: %w", err)
 	}
@@ -84,54 +86,69 @@ func SetChannelSpeakPermission(s *discordgo.Session, channelID string, roleID st
 		return nil
 	}
 
-	return s.ChannelPermissionSet(channelID, roleID, discordgo.PermissionOverwriteTypeRole, existingAllow, existingDeny)
+	return c.ChannelPermissionSet(channelID, roleID, discordgo.PermissionOverwriteTypeRole, existingAllow, existingDeny)
 }
 
-// IsUserAdmin はユーザーがADMINISTRATOR権限を持つかを判定する
-func IsUserAdmin(s *discordgo.Session, guildID string, userID string) bool {
-	member, err := s.GuildMember(guildID, userID)
+// IsUserAdmin はユーザーがADMINISTRATOR権限を持つかを判定する。
+// 判定できないときは false とエラーを返す。権限が無いときは false と nil を返す。
+func IsUserAdmin(c DiscordClient, guildID string, userID string) (bool, error) {
+	member, err := c.GuildMember(guildID, userID)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("メンバー取得失敗: %w", err)
 	}
 
-	guild, err := s.State.Guild(guildID)
+	guild, err := c.CachedGuild(guildID)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("guild取得失敗: %w", err)
 	}
 
 	for _, role := range guild.Roles {
 		for _, memberRoleID := range member.Roles {
 			if role.ID == memberRoleID && (role.Permissions&discordgo.PermissionAdministrator) != 0 {
-				return true
+				return true, nil
 			}
 		}
 	}
 
 	// サーバーオーナーも管理者扱い
-	return guild.OwnerID == userID
+	return guild.OwnerID == userID, nil
 }
 
-// GetAdminUserIDsInVoiceChannel は指定VCにいる管理者ユーザーのIDを返す
-func GetAdminUserIDsInVoiceChannel(s *discordgo.Session, guildID string, voiceChannelName string) []string {
-	guild, err := s.State.Guild(guildID)
+// GetAdminUserIDsInVoiceChannel は指定VCにいる管理者ユーザーのIDを返す。
+// 1 人分の失敗ではその人を外して続ける。列挙できた ID と、失敗をまとめたエラーを返す。管理者 0 人はエラーにしない。
+func GetAdminUserIDsInVoiceChannel(c DiscordClient, guildID string, voiceChannelName string) ([]string, error) {
+	guild, err := c.CachedGuild(guildID)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("guild取得失敗: %w", err)
 	}
 
 	var adminIDs []string
+	var errs []error
 	for _, vs := range guild.VoiceStates {
-		chName, _ := ChannelNameFromID(s, vs.ChannelID)
-		if chName == voiceChannelName && IsUserAdmin(s, guildID, vs.UserID) {
+		chName, err := ChannelNameFromID(c, vs.ChannelID)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("ユーザー %s のチャンネル名の取得失敗: %w", vs.UserID, err))
+			continue
+		}
+		if chName != voiceChannelName {
+			continue
+		}
+		isAdmin, err := IsUserAdmin(c, guildID, vs.UserID)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("ユーザー %s の管理者判定失敗: %w", vs.UserID, err))
+			continue
+		}
+		if isAdmin {
 			adminIDs = append(adminIDs, vs.UserID)
 		}
 	}
 
-	return adminIDs
+	return adminIDs, errors.Join(errs...)
 }
 
 // IsChannelSpeakDenied は現在のミュート状態を確認する
-func IsChannelSpeakDenied(s *discordgo.Session, channelID string, roleID string) (bool, error) {
-	ch, err := s.Channel(channelID)
+func IsChannelSpeakDenied(c DiscordClient, channelID string, roleID string) (bool, error) {
+	ch, err := c.Channel(channelID)
 	if err != nil {
 		return false, fmt.Errorf("チャンネル取得失敗: %w", err)
 	}

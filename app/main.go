@@ -6,15 +6,15 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/bwmarrin/discordgo"
 	"among_us_assist_bot/cmd/usecases/message_handle"
 	"among_us_assist_bot/cmd/usecases/voice_handle"
 	"among_us_assist_bot/configs"
+	"github.com/bwmarrin/discordgo"
 )
 
 func main() {
 	if configs.BotToken == "" {
-		log.Fatal("DISCORD_BOT_TOKEN is required")
+		log.Fatal("ACCESS_TOKEN が設定されていません")
 	}
 
 	dg, err := discordgo.New(configs.DiscordToken)
@@ -42,4 +42,3 @@ func main() {
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
 }
-

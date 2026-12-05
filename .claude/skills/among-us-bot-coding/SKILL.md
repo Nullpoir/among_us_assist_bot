@@ -62,13 +62,20 @@ description: Among Us 進行補助 bot の Go コード (app/ 配下) を書く�
 - 変更したファイルは `gofmt -w <ファイル>` で整形する。
 - コメント・ログ・利用者向けの文言は日本語で書く。識別子とファイル名は英語にする。
 - module path は `among_us_assist_bot` のまま変えない。Go のソースは `app/` の下に置く。
+- Discord の操作は `utils.DiscordClient` を通して呼ぶ。
+  - `app/cmd/usecases` と `app/cmd/utils` では、`*discordgo.Session` を入口で `utils.NewSessionClient` に渡す以外に使わない (`s.State` を含む)。セッションの作成・Intents の設定・ハンドラの登録・接続と切断は `app/main.go` で行う。例外は `utils.SessionClient` (本番の実装) だけである。
+  - キャッシュは `DiscordClient` の `CachedGuild`・`CachedChannel` で読む。`State.Guild` などを直接呼ばない。
+  - `AddHandler` に渡す入口の関数は、`utils.NewSessionClient` で実装を作って本体を呼ぶだけにする。discordgo は関数のシグネチャで登録先のイベントを決めるため、入口のシグネチャは変えない。
+  - `DiscordClient` にメソッドを足したら、`app/cmd/utils/discordtest` の `Fake` にも足す。
+- テストは標準の `testing` だけで書き、Discord 操作は `discordtest.Fake` で差し替える。
 
 ## 5. 書き終えたら確かめること
 
-- リポジトリのルートで次の 3 つを実行し、すべて成功させる。
+- リポジトリのルートで次の 4 つを実行し、すべて成功させる。
   - `go -C app build ./...`
   - `go -C app vet ./...`
   - `go -C app test ./...`
+  - `go -C app test -race ./...`
 - 3 章の不変条件を 1 行ずつ見直す。
 - 振る舞いを変えたなら、`docs/design/` の 2 本を直したか確かめる。
 - レビューは `.claude/skills/among-us-bot-review/SKILL.md` の手順で行う。
