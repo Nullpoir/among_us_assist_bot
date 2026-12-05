@@ -1,0 +1,11 @@
+# golangci-lint v2 の設定。CI (.github/workflows/ci.yml) の lint ジョブと手元の実行が読む。
+version: "2"
+
+linters:
+  # 既定の 5 つ (errcheck、govet、ineffassign、staticcheck、unused) を使う。
+  default: standard
+
+formatters:
+  # gofmt の整形チェック。golangci-lint の既定では gofmt -s 相当の簡略化も確かめる。
+  enable:
+    - gofmt
