@@ -1,3 +1,4 @@
 secret.tfvars
 .env
 app/tmp/
+.claude/worktrees/

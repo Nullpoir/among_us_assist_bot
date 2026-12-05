@@ -1,0 +1,5 @@
+# docker build のコンテキスト (app/) から外すもの。
+# air のビルド出力 (configs/.air.toml の tmp_dir)
+tmp/
+# Dockerfile の置き場。-f で指定した Dockerfile は、この指定に関係なくビルドに渡る
+build/
