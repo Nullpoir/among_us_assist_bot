@@ -63,7 +63,7 @@ app/
 
 - 日本語のProjectです
 - Go module pathは `among_us_assist_bot`
-- Git flowに従います: `develop` がmainのbranchです
+- `main` がデフォルトブランチです。ブランチ名・PR・コミットメッセージは `docs/branch.md` に従います
 - Goソースコードはプロジェクトルート直下の`app`ディレクトリにあります
 - 挙動の資料は`docs/design/`にあります: `functional-overview.md`（機能概要）、`process-design.md`（処理設計書）
 - Discord API内容を認識ください：https://discord.com/developers/docs/reference

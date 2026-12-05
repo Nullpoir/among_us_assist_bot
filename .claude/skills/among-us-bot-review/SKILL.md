@@ -11,7 +11,7 @@ description: Among Us 進行補助 bot の Go コードの変更 (app/ 配下の
 ## 1. 対象を決める
 
 - 利用者が PR を指定したら、`gh pr diff <PR の番号>` で差分を取る。
-- 指定が無ければ、`git diff origin/develop...HEAD` で差分を取る。`develop` が開発の主幹ブランチである。
+- 指定が無ければ、`git diff origin/main...HEAD` で差分を取る。`main` が主幹ブランチである。
 - 未コミットの変更も見るときは、`git diff HEAD` と `git status --short --untracked-files=all` を併せて読む。
   - `git diff HEAD` は未追跡のファイルを出さない。`??` が付いたファイルは中身を直接読む。
 - 主対象は `app/` の Go コード。`docs/design/` の変更は、3 章の 4 段目で整合だけを見る。
