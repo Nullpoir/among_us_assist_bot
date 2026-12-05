@@ -1,3 +1,8 @@
 # Among us進行補助bot概要
 これはdiscord内で動くAmong usの進行を補助するアプリケーションです。
 vc接続時に問題となる一斉mute切り替えについて比較的環境を選ばない形で解決をしています。
+
+## 資料
+
+- [機能概要](docs/design/functional-overview.md): 何ができるツールか、動かすための前提と環境変数
+- [処理設計書](docs/design/process-design.md): イベントハンドラの処理フローと共通関数の責務
