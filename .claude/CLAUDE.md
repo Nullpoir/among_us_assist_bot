@@ -10,7 +10,7 @@ Among Us進行補助bot — Go言語で書かれたDiscordボット。Among Us�
 
 ### ローカル
 ```bash
-docker-compose up          # starts bot + Redis
+docker-compose up          # starts bot
 docker-compose up --build  # rebuild and start
 ```
 
@@ -23,11 +23,9 @@ cp .env.example .env
 ```
 その後変数を埋めて下さい
 
-| 変数 | もく亭 |
+| 変数 | 目的 |
 |---|---|
 | `ACCESS_TOKEN` | Discord bot token |
-| `CLIENT_ID` / `CLIENT_SECRET` | Discord bot credentials |
-| `KVS_HOST` / `KVS_PORT` | Redis接続Host |
 | `CONTROL_TEXT_CH` | mを受け入れるch名 |
 | `LOBBY_VC` | ロビーVC名 |
 | `MEETING_VC` | 会議VC名 |
@@ -59,7 +57,7 @@ app/
 
 ただし`ADMINISTRATOR`権限を持つユーザーはパーミッションオーバーライドを無視するため、管理者のみ個別に`GuildMemberMute`を実行するハイブリッド方式をとっている。
 
-- Botに必要な権限: `MANAGE_ROLES`（チャンネル権限管理）+ `MUTE_MEMBERS`（管理者用）
+- Botに必要な権限: `docs/design/functional-overview.md` の「3.2 bot に必要な権限と Intents」を参照ください
 
 ## 重要な内容
 
@@ -67,5 +65,6 @@ app/
 - Go module pathは `among_us_assist_bot`
 - Git flowに従います: `develop` がmainのbranchです
 - Goソースコードはプロジェクトルート直下の`app`ディレクトリにあります
+- 挙動の資料は`docs/design/`にあります: `functional-overview.md`（機能概要）、`process-design.md`（処理設計書）
 - Discord API内容を認識ください：https://discord.com/developers/docs/reference
 
