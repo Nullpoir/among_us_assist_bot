@@ -34,7 +34,11 @@ func main() {
 	if err := dg.Open(); err != nil {
 		log.Fatal(err)
 	}
-	defer dg.Close()
+	defer func() {
+		if err := dg.Close(); err != nil {
+			log.Printf("セッションの切断失敗: %v", err)
+		}
+	}()
 
 	log.Println("Bot is running")
 

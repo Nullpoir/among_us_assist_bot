@@ -76,6 +76,12 @@ description: Among Us 進行補助 bot の Go コード (app/ 配下) を書く�
   - `go -C app vet ./...`
   - `go -C app test ./...`
   - `go -C app test -race ./...`
+- `app` を作業ディレクトリにして `golangci-lint run ./...` を実行し、指摘を 0 件にする。CI の lint ジョブと同じ確認である。
+  - golangci-lint は、CI (`.github/workflows/ci.yml`) の lint ジョブが `version` に固定している版を使う。
+  - 入れ方は `https://golangci-lint.run/docs/welcome/install/` にある。
+  - 設定は `app/.golangci.yml` にある。既定の 5 つの Lint に加え、gofmt の未整形も指摘する。
+  - gofmt の確認は `gofmt -s` 相当で、`gofmt -w` では直らない簡略化も指摘する。未整形の指摘は、同じ作業ディレクトリで `golangci-lint fmt ./...` を実行して直す。
+  - リポジトリのルートで実行すると、module が見つからず型検査に失敗する。`0 issues.` と出ても終了コードは 7 で、確認になっていない。
 - 3 章の不変条件を 1 行ずつ見直す。
 - 振る舞いを変えたなら、`docs/design/` の 2 本を直したか確かめる。
 - レビューは `.claude/skills/among-us-bot-review/SKILL.md` の手順で行う。
