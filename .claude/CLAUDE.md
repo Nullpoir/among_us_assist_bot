@@ -43,7 +43,7 @@ app/
 │   │   └── voice_handle/main.go      # Handles VC move events → auto mute/unmute
 │   └── utils/discord_utils.go        # Shared Discord API helpers
 └── build/
-    ├── Dockerfile                    # Production image
+    ├── Dockerfile                    # Production image: multi-stage (golang:1.27 build → alpine runtime, non-root)
     └── Dockerfile.dev                # Dev image with Air hot-reload
 ```
 
