@@ -1,10 +1,14 @@
 name: CI
 
 # すべてのブランチへの push で動かす。タグの push では動かさない。
+# 対象は app (Go のコード、go.mod、golangci-lint の設定) とこの workflow の変更。資料だけの変更では動かない。
 on:
   push:
     branches:
       - "**"
+    paths:
+      - "app/**"
+      - ".github/workflows/ci.yml"
 
 permissions:
   contents: read

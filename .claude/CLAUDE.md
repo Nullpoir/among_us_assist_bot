@@ -16,6 +16,14 @@ docker-compose up --build  # rebuild and start
 
 [Air](https://github.com/air-verse/air) によるHotReload環境を作っています。
 
+### docs/ の Markdown の lint
+
+CI の `Markdown / Lint` と同じ検査を手元で流す。Node の版は `.node-version` (anyenv の nodenv が読む) で決まる。設定は `.markdownlint-cli2.jsonc` にある。
+
+```bash
+npx --yes markdownlint-cli2@0.24.2 "docs/**/*.md"
+```
+
 ## 環境変数
 
 ```

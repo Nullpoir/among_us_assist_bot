@@ -50,53 +50,53 @@ NAT とロードバランサーは置かない。
 2. `terraform version` が `Terraform v1.17.3` を返すことを確かめる。
 3. AWS の認証に使うプロファイルを決める。
 
-```bash
-aws configure list-profiles
-```
+   ```bash
+   aws configure list-profiles
+   ```
 
    使うアカウントのプロファイル名を選ぶ。SSO (シングルサインオン) のプロファイルがまだ無ければ `aws configure sso` で作る。
 
 4. 選んだプロファイルをシェルに設定し、アカウントを確かめる。この手順は省かない。
 
-```bash
-export AWS_PROFILE=<プロファイル名>
-aws sts get-caller-identity
-```
+   ```bash
+   export AWS_PROFILE=<プロファイル名>
+   aws sts get-caller-identity
+   ```
 
    SSO のプロファイルでログインが切れていれば、`aws sso login` を実行してから `aws sts get-caller-identity` をやり直す。
    使うアカウントの情報が返ることを確かめる。以降の 2 章・3 章・6 章は、この `AWS_PROFILE` を設定したシェルで続けて実行する。
 
 5. bootstrap の provider を取得する。
 
-```bash
-terraform -chdir=terraform/bootstrap init
-```
+   ```bash
+   terraform -chdir=terraform/bootstrap init
+   ```
 
 6. GitHub の OIDC (OpenID Connect) プロバイダが既にあるかを確かめる。
 
-```bash
-aws iam list-open-id-connect-providers
-```
+   ```bash
+   aws iam list-open-id-connect-providers
+   ```
 
    URL が `token.actions.githubusercontent.com` のプロバイダが既にある場合は、plan の前に、その ARN を取り込む。
 
-```bash
-terraform -chdir=terraform/bootstrap import aws_iam_openid_connect_provider.github <ARN>
-```
+   ```bash
+   terraform -chdir=terraform/bootstrap import aws_iam_openid_connect_provider.github <ARN>
+   ```
 
 7. bootstrap の plan を確かめてから apply する。
 
-```bash
-terraform -chdir=terraform/bootstrap plan -out=bootstrap.tfplan
-terraform -chdir=terraform/bootstrap apply bootstrap.tfplan
-terraform -chdir=terraform/bootstrap output
-```
+   ```bash
+   terraform -chdir=terraform/bootstrap plan -out=bootstrap.tfplan
+   terraform -chdir=terraform/bootstrap apply bootstrap.tfplan
+   terraform -chdir=terraform/bootstrap output
+   ```
 
 8. state の写しを S3 に置く。bootstrap の state は手元のファイルのため、写しを残す。
 
-```bash
-aws s3 cp terraform/bootstrap/terraform.tfstate s3://<state_bucket>/bootstrap/terraform.tfstate
-```
+   ```bash
+   aws s3 cp terraform/bootstrap/terraform.tfstate s3://<state_bucket>/bootstrap/terraform.tfstate
+   ```
 
 `<state_bucket>` は `output` の `state_bucket` の値である。
 
@@ -127,17 +127,17 @@ unset ACCESS_TOKEN_VALUE
 
 1. bot を止める。
 
-```bash
-aws ecs update-service --region ap-northeast-1 --cluster among-us-bot --service among-us-bot --desired-count 0
-```
+   ```bash
+   aws ecs update-service --region ap-northeast-1 --cluster among-us-bot --service among-us-bot --desired-count 0
+   ```
 
 2. 次の 3 行を実行する。`aws ssm put-parameter` には `--overwrite` を足す。
 
-```bash
-read -rs ACCESS_TOKEN_VALUE
-aws ssm put-parameter --region ap-northeast-1 --name /among-us-bot/access-token --type SecureString --value "$ACCESS_TOKEN_VALUE" --overwrite
-unset ACCESS_TOKEN_VALUE
-```
+   ```bash
+   read -rs ACCESS_TOKEN_VALUE
+   aws ssm put-parameter --region ap-northeast-1 --name /among-us-bot/access-token --type SecureString --value "$ACCESS_TOKEN_VALUE" --overwrite
+   unset ACCESS_TOKEN_VALUE
+   ```
 
 3. `/boot-hiyori` で起動し直す。
 
@@ -176,19 +176,19 @@ PR の plan では、イメージのタグが PR ごとに変わるため、タ�
    初期は Private である。Public は Private に戻せない。
 2. Function URL を確かめる。
 
-```bash
-aws lambda get-function-url-config --region ap-northeast-1 --function-name among-us-bot-boot --query FunctionUrl --output text
-```
+   ```bash
+   aws lambda get-function-url-config --region ap-northeast-1 --function-name among-us-bot-boot --query FunctionUrl --output text
+   ```
 
 3. Developer Portal の General Information の Interactions Endpoint URL に、2 の URL を入れて保存する。
 4. Discord のコマンドを登録する。登録のトークンは一時的に環境変数で渡し、すぐに消す。
 
-```bash
-read -rs ACCESS_TOKEN
-export ACCESS_TOKEN
-go -C app run ./cmd/register_commands
-unset ACCESS_TOKEN
-```
+   ```bash
+   read -rs ACCESS_TOKEN
+   export ACCESS_TOKEN
+   go -C app run ./cmd/register_commands
+   unset ACCESS_TOKEN
+   ```
 
 ## 7. 動作の確認
 

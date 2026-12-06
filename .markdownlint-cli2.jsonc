@@ -1,0 +1,13 @@
+// markdownlint-cli2 の設定。CI の Markdown / Lint (.github/workflows/docs.yml) が使う。
+// 対象 (docs/ の Markdown) は workflow の globs で渡す。ルールの一覧は https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md
+{
+  "config": {
+    "default": true,
+    // 日本語の 1 文は 80 字を超えやすく、表やコマンドも長いため、行の長さは見ない
+    "MD013": false,
+    // 章ごとに同じ見出し (処理フロー、エラー時の挙動など) を置くため、同じ親の中の重複だけを指摘する
+    "MD024": { "siblings_only": true },
+    // 表は見出し行を "| 列 |"、区切り行を "|---|" で書く。この書き方はどの style にも当たらないため、表の列の揃えは見ない
+    "MD060": false
+  }
+}
