@@ -19,10 +19,37 @@ func reply(c utils.DiscordClient, channelID, content string) {
 	}
 }
 
+// AnswerReceiver は操作 ch の y / n を受け取る。autostop.Monitor が満たす。
+// このパッケージは autostop を import しない。
+type AnswerReceiver interface {
+	Answer(channelID string, yes bool)
+}
+
+// answerReceiver は y / n の渡し先。main が dg.Open の前に 1 回だけ書き、ハンドラは読むだけ。
+var answerReceiver AnswerReceiver
+
+// SetAnswerReceiver は y / n の渡し先を設定する。nil なら y / n を無視する。
+func SetAnswerReceiver(r AnswerReceiver) {
+	answerReceiver = r
+}
+
 // MessageHandle は操作チャンネルからのコマンドを受信する。
 // discordgo は関数の型で登録先のイベントを決めるため、シグネチャを変えない。
 func MessageHandle(s *discordgo.Session, m *discordgo.MessageCreate) {
 	handleMessage(utils.NewSessionClient(s), m)
+}
+
+// handleAnswer は本文が y か n なら渡し先に回す。大文字・小文字は区別しない。それ以外は何もしない。
+func handleAnswer(body, channelID string) {
+	if answerReceiver == nil {
+		return
+	}
+	switch {
+	case strings.EqualFold(body, "y"):
+		answerReceiver.Answer(channelID, true)
+	case strings.EqualFold(body, "n"):
+		answerReceiver.Answer(channelID, false)
+	}
 }
 
 // handleMessage は m の本体。Discord 操作は DiscordClient 経由で行う。
@@ -42,7 +69,10 @@ func handleMessage(c utils.DiscordClient, m *discordgo.MessageCreate) {
 		return
 	}
 
-	if strings.TrimSpace(m.Content) != "m" {
+	body := strings.TrimSpace(m.Content)
+	if body != "m" {
+		// y / n は自動停止の確認への応答。排他のロックは取らない
+		handleAnswer(body, m.ChannelID)
 		return
 	}
 
