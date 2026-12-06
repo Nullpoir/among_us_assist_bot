@@ -1,4 +1,4 @@
-// markdownlint-cli2 の設定。CI の Markdown / Lint (.github/workflows/docs.yml) が使う。
+// markdownlint-cli2 の設定。Docs CI / Markdown / Lint (.github/workflows/docs.yml) が使う。
 // 対象 (docs/ の Markdown) は workflow の globs で渡す。ルールの一覧は https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md
 {
   "config": {

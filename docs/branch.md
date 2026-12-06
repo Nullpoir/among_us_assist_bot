@@ -30,9 +30,9 @@
 
 - PR の本文は `.github/pull_request_template.md` に沿って書く
 - マージの条件: 動いたチェックがすべて通っていること
-  - `app/` か `.github/workflows/ci.yml` を変えた PR は、CI の `Go / Lint` と `Go / Test`
-  - Deploy が動いた PR は、`Actions / Lint`・`Terraform / Lint`・`Terraform / Plan`
-  - `docs/` を変えた PR は、CI の `Markdown / Lint`
+  - `app/` か `.github/workflows/ci.yml` を変えた PR は、`Code CI / Go / Lint` と `Code CI / Go / Test`
+  - Deploy が動いた PR は、`Deploy / Actions / Lint`・`Deploy / Terraform / Lint`・`Deploy / Terraform / Plan`
+  - `docs/` を変えた PR は、`Docs CI / Markdown / Lint`
 - 1 つの PR は 1 つの目的にする
 
 ## コミットメッセージ

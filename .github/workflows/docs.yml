@@ -1,6 +1,6 @@
-name: CI
+name: Docs CI
 
-# docs/ の Markdown の書き方を検査する。Go の CI (ci.yml) と同じく、すべてのブランチへの push で動かす。
+# docs/ の Markdown の書き方を検査する。Code CI (ci.yml) と同じく、すべてのブランチへの push で動かす。
 # 対象は docs/・markdownlint の設定・この workflow の変更。Go のコードだけの変更では動かない。
 on:
   push:
