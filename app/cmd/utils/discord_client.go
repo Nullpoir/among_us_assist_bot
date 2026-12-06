@@ -1,6 +1,8 @@
 package utils
 
 import (
+	"slices"
+
 	"github.com/bwmarrin/discordgo"
 )
 
@@ -8,10 +10,11 @@ import (
 // キャッシュは State をそのまま渡さず、写しを返す。Cached で始まるメソッドは、写したフィールドだけを返す。
 // 足すのは bot が実際に呼ぶ操作だけ。
 type DiscordClient interface {
-	CachedGuildIDs() []string                                   // キャッシュのみ。REST は呼ばない。bot が入っているサーバーの ID
-	CachedGuild(guildID string) (*discordgo.Guild, error)       // キャッシュのみ。REST は呼ばない。写しを返す
-	CachedChannel(channelID string) (*discordgo.Channel, error) // キャッシュのみ。REST は呼ばない。写しを返す
-	Channel(channelID string) (*discordgo.Channel, error)       // REST
+	CachedGuildIDs() []string                                       // キャッシュのみ。REST は呼ばない。bot が入っているサーバーの ID
+	CachedGuild(guildID string) (*discordgo.Guild, error)           // キャッシュのみ。REST は呼ばない。写しを返す
+	CachedChannel(channelID string) (*discordgo.Channel, error)     // キャッシュのみ。REST は呼ばない。写しを返す
+	CachedMember(guildID, userID string) (*discordgo.Member, error) // キャッシュのみ。REST は呼ばない。ID とロールだけの写しを返す
+	Channel(channelID string) (*discordgo.Channel, error)           // REST
 	ChannelPermissionSet(channelID, targetID string, targetType discordgo.PermissionOverwriteType, allow, deny int64) error
 	GuildMember(guildID, userID string) (*discordgo.Member, error)
 	GuildMemberMute(guildID, userID string, mute bool) error
@@ -86,6 +89,44 @@ func (c *SessionClient) CachedChannel(channelID string) (*discordgo.Channel, err
 	c.s.State.RLock()
 	defer c.s.State.RUnlock()
 	return &discordgo.Channel{ID: ch.ID, GuildID: ch.GuildID, Name: ch.Name, Type: ch.Type}, nil
+}
+
+// CachedMember はキャッシュのメンバーを、ユーザー ID とロールだけ写して返す。無ければ discordgo.ErrStateNotFound を返す。
+// 先にボイス状態のメンバーを見る。VOICE_STATE_UPDATE が運ぶメンバーは、VC に入った時点のロールを持つ。
+// 無ければ GUILD_CREATE で受け取ったメンバーを見る。bot は GUILD_MEMBERS の Intent を持たないため、どちらもロールの変更を後から受け取らない。
+func (c *SessionClient) CachedMember(guildID, userID string) (*discordgo.Member, error) {
+	if m, ok := c.voiceStateMember(guildID, userID); ok {
+		return m, nil
+	}
+	// State.Member は中で読み取りロックを取るため、自分のロックの外で呼ぶ
+	m, err := c.s.State.Member(guildID, userID)
+	if err != nil {
+		return nil, err
+	}
+	c.s.State.RLock()
+	defer c.s.State.RUnlock()
+	return copyMemberRoles(guildID, userID, m), nil
+}
+
+// voiceStateMember は、サーバーのボイス状態にあるメンバーの写しを返す。無ければ false を返す。
+func (c *SessionClient) voiceStateMember(guildID, userID string) (*discordgo.Member, bool) {
+	g, err := c.s.State.Guild(guildID)
+	if err != nil {
+		return nil, false
+	}
+	c.s.State.RLock()
+	defer c.s.State.RUnlock()
+	for _, vs := range g.VoiceStates {
+		if vs.UserID == userID && vs.Member != nil {
+			return copyMemberRoles(guildID, userID, vs.Member), true
+		}
+	}
+	return nil, false
+}
+
+// copyMemberRoles はメンバーのユーザー ID とロールだけを写す。呼び出し側は State の読み取りロックを持つこと。
+func copyMemberRoles(guildID, userID string, m *discordgo.Member) *discordgo.Member {
+	return &discordgo.Member{GuildID: guildID, User: &discordgo.User{ID: userID}, Roles: slices.Clone(m.Roles)}
 }
 
 // Channel はチャンネルを REST で取得する。

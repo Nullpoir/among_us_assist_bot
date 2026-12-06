@@ -20,6 +20,7 @@ const (
 	MethodCachedGuildIDs       = "CachedGuildIDs"
 	MethodCachedGuild          = "CachedGuild"
 	MethodCachedChannel        = "CachedChannel"
+	MethodCachedMember         = "CachedMember"
 	MethodChannel              = "Channel"
 	MethodChannelPermissionSet = "ChannelPermissionSet"
 	MethodGuildMember          = "GuildMember"
@@ -47,7 +48,8 @@ type Fake struct {
 	mu       sync.Mutex
 	guilds   map[string]*discordgo.Guild
 	channels map[string]*discordgo.Channel // 上書きの現在値を持つ。AddGuild が複製を入れる
-	members  map[string]*discordgo.Member  // キーは guildID + "/" + userID
+	members  map[string]*discordgo.Member  // REST で返すメンバー。キーは guildID + "/" + userID
+	cached   map[string]*discordgo.Member  // キャッシュで返すメンバー。キーは members と同じ
 	errs     map[string]error              // キーは method + "|" + id
 	calls    []Call
 }
@@ -60,6 +62,7 @@ func New() *Fake {
 		guilds:   make(map[string]*discordgo.Guild),
 		channels: make(map[string]*discordgo.Channel),
 		members:  make(map[string]*discordgo.Member),
+		cached:   make(map[string]*discordgo.Member),
 		errs:     make(map[string]error),
 	}
 }
@@ -112,6 +115,22 @@ func (f *Fake) CachedChannel(channelID string) (*discordgo.Channel, error) {
 		return nil, discordgo.ErrStateNotFound
 	}
 	return copyChannel(ch), nil
+}
+
+// CachedMember は注入した失敗を返すか、AddCachedMember で入れたメンバーを返す。無ければ discordgo.ErrStateNotFound を返す。
+func (f *Fake) CachedMember(guildID, userID string) (*discordgo.Member, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.calls = append(f.calls, Call{Method: MethodCachedMember, GuildID: guildID, UserID: userID})
+	if err := f.injected(MethodCachedMember, userID); err != nil {
+		return nil, err
+	}
+	m, ok := f.cached[guildID+"/"+userID]
+	if !ok {
+		return nil, discordgo.ErrStateNotFound
+	}
+	return m, nil
 }
 
 // Channel は注入した失敗を返すか、チャンネルの複製を返す (REST の代わり)。
@@ -205,6 +224,15 @@ func (f *Fake) AddMember(guildID string, m *discordgo.Member) {
 	defer f.mu.Unlock()
 
 	f.members[guildID+"/"+m.User.ID] = m
+}
+
+// AddCachedMember はキャッシュにあるメンバーを入れる。キーは guildID と m.User.ID。
+// 入れないメンバーは CachedMember で見つからず、REST (GuildMember) の側を使う。
+func (f *Fake) AddCachedMember(guildID string, m *discordgo.Member) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.cached[guildID+"/"+m.User.ID] = m
 }
 
 // SetOverwrite はチャンネルに権限の上書きを置く。記録には残さない。チャンネルが無ければ panic する。
