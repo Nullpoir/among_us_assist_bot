@@ -110,6 +110,47 @@
 (1) この応答だけは操作 ch の判定より前に実行される。そのため操作 ch 以外のチャンネルにも返る。
 (2) 設定済みの上書きと、管理者のミュートは戻さない。
 
+#### 2.2.3 シーケンス図
+
+`m` を受けてから応答を送るまでの、Discord とのやり取りを示す。
+
+- discordgo のキャッシュの参照と、Discord への REST 呼び出しを分けて描く。
+- 番号は図の中の通し番号である。2.2.1 の手順番号は、矢印の文言に括弧で添える。
+- 途中で失敗したときの応答は、図に描かない。2.2.2 を参照する。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as 利用者
+    participant D as Discord
+    participant B as bot (MessageHandle)
+    participant C as discordgo のキャッシュ
+    U->>D: 操作 ch に m を送る
+    D->>B: MessageCreate イベント
+    B->>C: 発言のあったチャンネル名を引く (手順 2)
+    opt キャッシュに無いとき
+        B->>D: REST: チャンネルを取得する
+    end
+    Note over B: 操作 ch でなければ終わる。<br/>本文が m でなければ y / n の判定 (2.4.3) に回す
+    B->>B: サーバーごとのロックを取る (5.3)
+    B->>C: 会議 VC の ID とミュート対象ロールの ID を引く (手順 5・6)
+    B->>D: REST: 会議 VC のチャンネルを取得する (手順 7)
+    D-->>B: チャンネルと権限の上書き
+    Note over B: ミュート状態を反転した値を決め、<br/>所要時間の計測を始める (手順 8・9)
+    B->>D: REST: チャンネル権限の上書きを設定する (手順 9)
+    B->>C: 会議 VC にいる管理者を列挙する (手順 10)
+    opt メンバーがキャッシュに無いとき
+        B->>D: REST: メンバーを取得する
+    end
+    par 管理者ごとに並行に送る
+        B->>D: REST: GuildMemberMute (手順 10)
+    end
+    Note over B: 全員の結果を待ち、計測を止める
+    B->>D: REST: 結果を操作 ch に送る (手順 11)
+    B->>B: ロックを放す
+    D->>U: 「ミュートしました！」か「議論してください！」と所要時間
+```
+
 ### 2.3 VoiceHandle
 
 #### 2.3.1 処理フロー
@@ -136,6 +177,47 @@
 VoiceHandle は、Discord にメッセージを送らない。
 失敗はすべてログに出して終わる。
 VC からの退出は失敗ではないため、ログに出さない。
+
+#### 2.3.3 シーケンス図
+
+管理者がロビー VC と会議 VC の間を移動したときの、Discord とのやり取りを示す。
+
+- discordgo のキャッシュの参照と、Discord への REST 呼び出しを分けて描く。
+- 2.3.1 の手順番号は、矢印の文言に括弧で添える。
+- 失敗したときは、ログに出して終わる (2.3.2)。図には描かない。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as 管理者
+    participant D as Discord
+    participant B as bot (VoiceHandle)
+    participant C as discordgo のキャッシュ
+    A->>D: ロビー VC と会議 VC の間を移動する
+    D->>B: VoiceStateUpdate イベント
+    Note over B: 直前のボイス状態か移動先が無ければ終わる (手順 1・2)
+    B->>C: 管理者かを判定する (手順 3)
+    opt メンバーがキャッシュに無いとき
+        B->>D: REST: メンバーを取得する
+    end
+    Note over B: 管理者でなければ終わる
+    B->>B: サーバーごとのロックを取る (5.3)
+    B->>C: 移動元と移動先のチャンネル名を引く (手順 4)
+    opt キャッシュに無いとき
+        B->>D: REST: チャンネルを取得する
+    end
+    alt ロビー VC から会議 VC へ (手順 6)
+        B->>C: 会議 VC の ID とミュート対象ロールの ID を引く
+        B->>D: REST: 会議 VC のチャンネルを取得する
+        D-->>B: チャンネルと権限の上書き
+        opt 上書きが SPEAK を拒否しているとき
+            B->>D: REST: GuildMemberMute でミュートする
+        end
+    else 会議 VC からロビー VC へ (手順 7)
+        B->>D: REST: GuildMemberMute でミュートを解除する
+    end
+    B->>B: ロックを放す
+```
 
 ### 2.4 自動停止
 
@@ -190,6 +272,55 @@ VC からの退出は失敗ではないため、ログに出さない。
 | desiredCount の変更 (UpdateService) | ログに出す。次の判定で変更だけを再試行する。通知は送り直さない |
 | 継続の応答 (y) の送信 | ログに出す。継続は有効のまま |
 
+#### 2.4.6 シーケンス図
+
+bot が止まるまでの流れを、停止の条件ごとに示す。
+
+- 継続確認・応答なし・VC の無人は、bot の判定 (2.4.1) が desiredCount を 0 にする。
+- 毎日 5:00 (日本時間) の停止は、EventBridge Scheduler が desiredCount を 0 にする。bot は関わらない。
+  - 定義は `terraform/scheduler.tf` にある。
+- desiredCount の変更に失敗したときの再試行は、図に描かない。2.4.4 を参照する。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as 利用者
+    participant D as Discord
+    participant M as bot (autostop.Monitor)
+    participant E as ECS サービス
+    participant S as EventBridge Scheduler
+    loop 30 秒ごと
+        M->>M: キャッシュから、ロビー VC と会議 VC の人数を数える
+    end
+    alt 起動から 6 時間ごとの継続確認
+        M->>D: 全サーバーの操作 ch に継続確認を送る
+        D->>U: 「続けますか? 5 分以内に y か n で答えてください。」
+        alt 5 分以内に y
+            U->>D: 操作 ch に y を送る
+            D->>M: MessageHandle が y を渡す
+            M->>D: その操作 ch に「続けます。」を送る
+        else 5 分以内に n
+            U->>D: 操作 ch に n を送る
+            D->>M: MessageHandle が n を渡す
+            M->>D: 全サーバーの操作 ch に停止の通知を送る
+            M->>E: UpdateService で desiredCount を 0 にする
+        else 5 分間応答が無い
+            M->>D: 全サーバーの操作 ch に停止の通知を送る
+            M->>E: UpdateService で desiredCount を 0 にする
+        end
+    else ロビー VC と会議 VC が 30 分間無人
+        M->>D: 全サーバーの操作 ch に停止の通知を送る
+        M->>E: UpdateService で desiredCount を 0 にする
+    else 毎日 5:00 (日本時間)
+        S->>E: UpdateService で desiredCount を 0 にする
+        Note over S: 通知は送らない
+    end
+    opt desiredCount が 0 になったとき
+        E->>M: SIGTERM を送る
+        Note over M: 判定を止め、セッションを閉じて終わる (1.2 の手順 6)
+    end
+```
+
 ### 2.5 起動用 Lambda
 
 #### 2.5.1 処理フロー
@@ -220,6 +351,44 @@ Discord は、初回の応答を 3 秒以内に求める。2 秒の打ち切り�
 | ECS の取得・更新、2 秒の超過 | ログに出す。200 で失敗の文言を返す (1) |
 
 (1) 2 秒を超えると、更新が済んでいても失敗の文言を返すことがある。
+
+#### 2.5.5 シーケンス図
+
+`/boot-hiyori` を受けてから、bot が Discord に接続するまでを示す。
+
+- 起動用 Lambda は、bot とは別のプロセスで動く。bot が止まっていても応答する。
+- 署名の検証や本文の解読に失敗したときの応答は、図に描かない。2.5.3 を参照する。
+- PING への応答も、図に描かない。2.5.1 の手順 4 を参照する。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as 利用者
+    participant D as Discord
+    participant L as 起動用 Lambda (Function URL)
+    participant E as ECS サービス
+    participant B as bot のタスク
+    U->>D: /boot-hiyori を実行する
+    D->>L: HTTP POST で interaction と署名を送る
+    Note over L: 署名を検証する (2.5.1 の手順 2)
+    L->>E: DescribeServices で desiredCount と実行中のタスク数を読む
+    E-->>L: desiredCount と実行中のタスク数
+    alt desiredCount が 0
+        L->>E: UpdateService で desiredCount を 1 にする
+        L-->>D: 200「起動します。1 分ほどお待ちください。」
+    else desiredCount が 1 以上で、実行中のタスクが 1 以上
+        L-->>D: 200「起動済みです。」
+    else desiredCount が 1 以上で、実行中のタスクが 0
+        L-->>D: 200「起動中です。」
+    end
+    Note over L,E: ECS の呼び出しは 2 秒で打ち切る。<br/>失敗か超過なら 200 で失敗の文言を返す
+    D->>U: 応答を表示する
+    opt desiredCount を 1 にしたとき
+        E->>B: タスクを起動する
+        B->>D: Discord に接続する
+        Note over B: 接続後に、30 秒ごとの判定 (2.4.1) を始める
+    end
+```
 
 #### 2.5.4 ビルド
 
@@ -345,6 +514,60 @@ bot が起動しているかの正は、ECS サービスの desiredCount であ�
 管理者の判定には、会議 VC の人数分の呼び出しが残る。
 この呼び出しは所要時間の計測区間に入る。
 内訳は 3.2 を参照する。
+
+`m` でミュートにしたとき、会議 VC にいる人が何によってミュートされるかを次の図に示す。
+
+- 管理者の判定は `IsUserAdmin` (3.1) が行う。サーバーオーナーも管理者として扱う。
+- bot を除く処理は無い。bot も、図の判定どおりに扱われる。
+- 利用者向けの一覧は、機能概要 3.3 の表を参照する。
+
+```mermaid
+flowchart TD
+    M["操作 ch で m を受け、ミュートにする"] --> P["会議 VC にいる人"]
+    P --> Q1{"管理者か<br/>ADMINISTRATOR を持つ、またはサーバーオーナー"}
+    Q1 -- "はい" --> G["GuildMemberMute で個別にサーバーミュートする<br/>管理者 1 人につき 1 回。並行に送る"]
+    G --> R1["ミュートされる<br/>ミュート対象ロールの有無によらない"]
+    Q1 -- "いいえ" --> Q2{"ミュート対象ロールを持つか"}
+    Q2 -- "はい" --> O["会議 VC の権限の上書きで<br/>ミュート対象ロールの SPEAK を拒否する<br/>全員に 1 回の呼び出しで効く"]
+    O --> R2["ミュートされる"]
+    Q2 -- "いいえ" --> R3["ミュートされない<br/>bot はこの人を操作しない"]
+```
+
+#### 5.1.1 Discord が発言の可否を決める順序
+
+ミュート対象ロールの拒否は、ほかのロールの上書きの許可に負ける。
+Discord は、会議 VC での `SPEAK` の可否を次の順に決める。後の段ほど優先される。
+
+1. サーバー全体の権限: `@everyone` と、本人が持つすべてのロールの権限を合わせる。
+2. `@everyone` の上書き: 拒否を外してから、許可を足す。
+3. ロールの上書き: 本人が持つロールすべての上書きを合わせる。拒否を外してから、許可を足す。
+4. 本人向けの上書き: 拒否を外してから、許可を足す。
+
+サーバーオーナーと、いずれかのロールで `ADMINISTRATOR` を持つ人は、この計算を受けない。上書きによらず、すべての権限を持つ。
+根拠は Discord の資料 [Permissions](https://discord.com/developers/docs/topics/permissions) の「Permission Overwrites」節である。
+
+この順序から、次のことが決まる。
+
+- ロールの上書きどうしでは、許可が拒否より優先される。ロールの並び順は関係しない。
+- 本人向けの上書きは、ロールの上書きより優先される。
+- サーバー全体の権限と `@everyone` の上書きは、ミュート対象ロールの拒否に負ける。
+- bot が書き換えるのは、ミュート対象ロールの上書きだけである。ほかのロールと本人向けの上書きは読まない。
+  - ミュート時に、ミュート対象ロール自身の許可は落とす (3.1 の注記 (1))。そのため、自身の許可には負けない。
+
+ミュート中の会議 VC で、ミュート対象ロールを持つ人の発言が止まるかを次の図に示す。
+効かない場合の一覧と対処は、機能概要 3.3.1 を参照する。
+
+```mermaid
+flowchart TD
+    S["ミュート中の会議 VC にいる人"] --> A{"サーバーオーナーか<br/>いずれかのロールに ADMINISTRATOR があるか"}
+    A -- "はい" --> AX["上書きは効かない<br/>bot が GuildMemberMute で個別にミュートする"]
+    A -- "いいえ" --> B{"本人向けの上書きが<br/>SPEAK をどう扱うか"}
+    B -- "許可" --> BX["発言できる<br/>m のミュートは効かない"]
+    B -- "拒否" --> BY["発言できない<br/>m によらない"]
+    B -- "設定なし" --> C{"ほかのロールの上書きに<br/>SPEAK の許可があるか"}
+    C -- "ある" --> CX["発言できる<br/>m のミュートは効かない"]
+    C -- "ない" --> D["発言できない<br/>m のミュートが効く"]
+```
 
 ### 5.2 名前による解決
 
