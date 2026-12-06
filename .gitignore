@@ -2,3 +2,10 @@ secret.tfvars
 .env
 app/tmp/
 .claude/worktrees/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log

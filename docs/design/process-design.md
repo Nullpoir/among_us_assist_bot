@@ -226,6 +226,10 @@ Discord は、初回の応答を 3 秒以内に求める。2 秒の打ち切り�
 - 出力名は `bootstrap` である。ランタイムは `provided.al2023` である。
 - ビルドタグは `lambda.norpc` を付ける。
 - ビルドコマンドは `app/cmd/boot_lambda/main.go` の先頭コメントにある。
+- デプロイ用の zip は `app/build/build_boot_lambda.sh` が作る。
+  - 上のビルドに `-buildvcs=false` を足す。
+  - 更新日時を固定して zip にする。
+  - 同じコードと同じ Go の版からは、同じ zip ができる。
 
 ### 2.6 コマンドの登録
 
@@ -378,7 +382,7 @@ bot は、ECS サービスの `UpdateService` で desiredCount を 0 にして�
 ### 5.6 起動用 Lambda を同じ module に Go で置く
 
 起動用 Lambda は、`app/` の同じ module に別の main package として置く。
-理由は、bot と同じ go.mod と CI (Lint・Test) を使えるためである。
+理由は、bot と同じ go.mod と CI (`Go / Lint`・`Go / Test`) を使えるためである。
 
 ### 5.7 Lambda を arm64 にする
 
