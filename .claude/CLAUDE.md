@@ -18,7 +18,7 @@ docker-compose up --build  # rebuild and start
 
 ### docs/ の Markdown の lint
 
-CI の `Markdown / Lint` と同じ検査を手元で流す。Node の版は `.node-version` (anyenv の nodenv が読む) で決まる。設定は `.markdownlint-cli2.jsonc` にある。
+`Docs CI / Markdown / Lint` と同じ検査を手元で流す。Node の版は `.node-version` (anyenv の nodenv が読む) で決まる。設定は `.markdownlint-cli2.jsonc` にある。
 
 ```bash
 npx --yes markdownlint-cli2@0.24.2 "docs/**/*.md"
