@@ -148,14 +148,13 @@ Settings → Secrets and variables → Actions で設定する。値はこの資
 |---|---|---|
 | `AWS_DEPLOY_ROLE_ARN` | Variables | bootstrap の出力 `deploy_role_arn` |
 | `TF_STATE_BUCKET` | Variables | bootstrap の出力 `state_bucket` |
-| `CONTROL_TEXT_CH` | Variables | 操作用のテキストチャンネル名 (`.env` の同名の変数と同じ意味) |
-| `LOBBY_VC` | Variables | ロビー VC 名 (`.env` の同名の変数と同じ意味) |
-| `MEETING_VC` | Variables | 会議 VC 名 (`.env` の同名の変数と同じ意味) |
-| `MUTE_ROLE` | Variables | ミュート対象ロール名 (`.env` の同名の変数と同じ意味) |
 | `DISCORD_PUBLIC_KEY` | Variables | Developer Portal の General Information の Public Key |
 | `BUDGET_EMAIL` | Secrets | 予算の通知を送るメールアドレス |
 
 Variables の値は Actions のログに出る。秘密の値は Secrets に置く。
+
+チャンネル名・VC 名・ロール名 (`CONTROL_TEXT_CH`・`LOBBY_VC`・`MEETING_VC`・`MUTE_ROLE`) は秘密ではないため、`terraform/variables.tf` の既定値に書く。
+名前を変えるときは、既定値を直して main にマージする。
 
 ## 5. デプロイの流れ
 

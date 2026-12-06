@@ -24,6 +24,7 @@ variable "lambda_zip_path" {
 variable "control_text_ch" {
   description = "Name of the text channel that accepts m, y and n (CONTROL_TEXT_CH)"
   type        = string
+  default     = "bot操作"
 
   validation {
     condition     = length(var.control_text_ch) > 0
@@ -34,6 +35,7 @@ variable "control_text_ch" {
 variable "lobby_vc" {
   description = "Name of the lobby VC (LOBBY_VC)"
   type        = string
+  default     = "天国"
 
   validation {
     condition     = length(var.lobby_vc) > 0
@@ -44,6 +46,7 @@ variable "lobby_vc" {
 variable "meeting_vc" {
   description = "Name of the meeting VC (MEETING_VC)"
   type        = string
+  default     = "game"
 
   validation {
     condition     = length(var.meeting_vc) > 0
@@ -54,6 +57,7 @@ variable "meeting_vc" {
 variable "mute_role" {
   description = "Name of the role to mute (MUTE_ROLE)"
   type        = string
+  default     = "あもあす参加者"
 
   validation {
     condition     = length(var.mute_role) > 0

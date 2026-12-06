@@ -91,10 +91,6 @@ jobs:
     env:
       TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
       TF_VAR_lambda_zip_path: ${{ github.workspace }}/.lambda/boot_lambda.zip
-      TF_VAR_control_text_ch: ${{ vars.CONTROL_TEXT_CH }}
-      TF_VAR_lobby_vc: ${{ vars.LOBBY_VC }}
-      TF_VAR_meeting_vc: ${{ vars.MEETING_VC }}
-      TF_VAR_mute_role: ${{ vars.MUTE_ROLE }}
       TF_VAR_discord_public_key: ${{ vars.DISCORD_PUBLIC_KEY }}
       TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}
     steps:
@@ -174,10 +170,6 @@ jobs:
     env:
       TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
       TF_VAR_lambda_zip_path: ${{ github.workspace }}/.lambda/boot_lambda.zip
-      TF_VAR_control_text_ch: ${{ vars.CONTROL_TEXT_CH }}
-      TF_VAR_lobby_vc: ${{ vars.LOBBY_VC }}
-      TF_VAR_meeting_vc: ${{ vars.MEETING_VC }}
-      TF_VAR_mute_role: ${{ vars.MUTE_ROLE }}
       TF_VAR_discord_public_key: ${{ vars.DISCORD_PUBLIC_KEY }}
       TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}
     steps:
