@@ -33,6 +33,8 @@ cp .env.example .env
 | `ECS_CLUSTER` | 自動停止で操作する ECS のクラスター名。手元では空 |
 | `ECS_SERVICE` | 自動停止で操作する ECS のサービス名。手元では空 |
 
+本番の値の置き場は `docs/deploy.md` の 3・4 章を参照ください。
+
 ## 構成
 
 ```
@@ -52,12 +54,20 @@ app/
 │       └── ecsservice/               # ECS desiredCount read/write
 └── build/
     ├── Dockerfile                    # Production image: multi-stage (golang:1.27 build → alpine runtime, non-root)
-    └── Dockerfile.dev                # Dev image with Air hot-reload
+    ├── Dockerfile.dev                # Dev image with Air hot-reload
+    └── build_boot_lambda.sh          # Builds the deterministic Lambda zip
 ```
 
 **イベント駆動設計**: `main.go` には以下のイベントハンドラを組み込んでいます:
 - `MessageHandle` — `CONTROL_TEXT_CH`で`m`を受け取ったら、`MEETING_VC`のmute/unmuteを切り替えます
 - `VoiceHandle` — 管理者がVC間を移動した際に個別ミュート/解除を行います
+
+## デプロイ
+
+- 本番は AWS 東京の ECS Fargate と Lambda で動く
+- Terraform は `terraform/` にある (準備用は `terraform/bootstrap/`、版は `.terraform-version`)
+- workflow は `.github/workflows/deploy.yml` にある
+- 手順は `docs/deploy.md` にある
 
 ## ミュート方式（ハイブリッド）
 

@@ -1,0 +1,217 @@
+name: Deploy
+
+# PR では検査と plan を流す。main への push では、検査とイメージの push を並行に流し、両方が通ると apply を流す。
+# 対象は app・terraform・.terraform-version・この workflow の変更。資料だけの変更では動かない。
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "terraform/**"
+      - ".terraform-version"
+      - ".github/workflows/deploy.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "terraform/**"
+      - ".terraform-version"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+# 既定の権限は空にする。各ジョブで必要な分だけ付ける。
+permissions: {}
+
+env:
+  IMAGE_REPOSITORY: ghcr.io/nullpoir/among_us_assist_bot
+  TF_IN_AUTOMATION: "true"
+
+# PR は同じ PR の古い実行を止める。main は順番に流し、途中で止めない。
+concurrency:
+  group: deploy-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Terraform の版を読む
+        id: tfver
+        run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ steps.tfver.outputs.version }}
+          terraform_wrapper: false
+
+      - name: 書式の検査
+        run: terraform -chdir=terraform fmt -check -recursive
+
+      - name: 本体の検証
+        run: |
+          terraform -chdir=terraform init -backend=false -input=false
+          terraform -chdir=terraform validate
+
+      - name: bootstrap の検証
+        run: |
+          terraform -chdir=terraform/bootstrap init -backend=false -input=false
+          terraform -chdir=terraform/bootstrap validate
+
+      - uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: v0.66.0
+
+      - name: tflint のプラグインの取得
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: tflint --chdir=${{ github.workspace }}/terraform --init
+
+      - name: tflint (本体)
+        run: tflint --chdir=${{ github.workspace }}/terraform
+
+      - name: tflint (bootstrap)
+        run: tflint --chdir=${{ github.workspace }}/terraform/bootstrap --config=${{ github.workspace }}/terraform/.tflint.hcl
+
+  plan:
+    name: Plan
+    needs: check
+    # fork からの PR と、準備 (bootstrap) の前の PR では動かさない。
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.AWS_DEPLOY_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_VAR_lambda_zip_path: ${{ github.workspace }}/.lambda/boot_lambda.zip
+      TF_VAR_control_text_ch: ${{ vars.CONTROL_TEXT_CH }}
+      TF_VAR_lobby_vc: ${{ vars.LOBBY_VC }}
+      TF_VAR_meeting_vc: ${{ vars.MEETING_VC }}
+      TF_VAR_mute_role: ${{ vars.MUTE_ROLE }}
+      TF_VAR_discord_public_key: ${{ vars.DISCORD_PUBLIC_KEY }}
+      TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+
+      - name: Lambda の zip を作る
+        run: bash app/build/build_boot_lambda.sh "$TF_VAR_lambda_zip_path"
+
+      - name: Terraform の版を読む
+        id: tfver
+        run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ steps.tfver.outputs.version }}
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-northeast-1
+          role-session-name: github-actions-${{ github.run_id }}
+
+      - name: init
+        run: terraform -chdir=terraform init -input=false -backend-config="bucket=$TF_STATE_BUCKET"
+
+      - name: plan
+        env:
+          TF_VAR_image: ${{ env.IMAGE_REPOSITORY }}:${{ github.event.pull_request.head.sha }}
+        run: terraform -chdir=terraform plan -input=false -lock-timeout=5m -no-color
+
+  image:
+    name: Image
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: app
+          file: app/build/Dockerfile
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ env.IMAGE_REPOSITORY }}:${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
+  apply:
+    name: Apply
+    needs: [check, image]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_VAR_lambda_zip_path: ${{ github.workspace }}/.lambda/boot_lambda.zip
+      TF_VAR_control_text_ch: ${{ vars.CONTROL_TEXT_CH }}
+      TF_VAR_lobby_vc: ${{ vars.LOBBY_VC }}
+      TF_VAR_meeting_vc: ${{ vars.MEETING_VC }}
+      TF_VAR_mute_role: ${{ vars.MUTE_ROLE }}
+      TF_VAR_discord_public_key: ${{ vars.DISCORD_PUBLIC_KEY }}
+      TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+
+      - name: Lambda の zip を作る
+        run: bash app/build/build_boot_lambda.sh "$TF_VAR_lambda_zip_path"
+
+      - name: Terraform の版を読む
+        id: tfver
+        run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ steps.tfver.outputs.version }}
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-northeast-1
+          role-session-name: github-actions-${{ github.run_id }}
+
+      - name: init
+        run: terraform -chdir=terraform init -input=false -backend-config="bucket=$TF_STATE_BUCKET"
+
+      - name: apply
+        env:
+          TF_VAR_image: ${{ env.IMAGE_REPOSITORY }}:${{ github.sha }}
+        run: terraform -chdir=terraform apply -input=false -lock-timeout=5m -auto-approve -no-color
