@@ -30,6 +30,8 @@ cp .env.example .env
 | `LOBBY_VC` | ロビーVC名 |
 | `MEETING_VC` | 会議VC名 |
 | `MUTE_ROLE` | ミュート対象ロール名（チャンネルパーミッション制御用） |
+| `ECS_CLUSTER` | 自動停止で操作する ECS のクラスター名。手元では空 |
+| `ECS_SERVICE` | 自動停止で操作する ECS のサービス名。手元では空 |
 
 ## 構成
 
@@ -38,10 +40,16 @@ app/
 ├── main.go                           # Entry point: creates Discord session, registers handlers
 ├── configs/environment.go            # Global config loaded from env vars at init
 ├── cmd/
+│   ├── boot_lambda/main.go           # Lambda entry point for /boot-hiyori
+│   ├── register_commands/main.go     # Registers the /boot-hiyori command (run by hand)
 │   ├── usecases/
+│   │   ├── autostop/                 # Auto stop: 6-hourly continue check, empty-VC timer, desiredCount 0
+│   │   ├── boot_handle/              # Lambda handler: signature check, /boot-hiyori → desiredCount 1
 │   │   ├── message_handle/main.go    # Handles "m" command → bulk mute toggle
 │   │   └── voice_handle/main.go      # Handles VC move events → auto mute/unmute
-│   └── utils/discord_utils.go        # Shared Discord API helpers
+│   └── utils/
+│       ├── discord_utils.go          # Shared Discord API helpers
+│       └── ecsservice/               # ECS desiredCount read/write
 └── build/
     ├── Dockerfile                    # Production image: multi-stage (golang:1.27 build → alpine runtime, non-root)
     └── Dockerfile.dev                # Dev image with Air hot-reload

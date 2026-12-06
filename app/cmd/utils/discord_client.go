@@ -8,6 +8,7 @@ import (
 // キャッシュは State をそのまま渡さず、写しを返す。Cached で始まるメソッドは、写したフィールドだけを返す。
 // 足すのは bot が実際に呼ぶ操作だけ。
 type DiscordClient interface {
+	CachedGuildIDs() []string                                   // キャッシュのみ。REST は呼ばない。bot が入っているサーバーの ID
 	CachedGuild(guildID string) (*discordgo.Guild, error)       // キャッシュのみ。REST は呼ばない。写しを返す
 	CachedChannel(channelID string) (*discordgo.Channel, error) // キャッシュのみ。REST は呼ばない。写しを返す
 	Channel(channelID string) (*discordgo.Channel, error)       // REST
@@ -27,7 +28,20 @@ func NewSessionClient(s *discordgo.Session) *SessionClient {
 
 var _ DiscordClient = (*SessionClient)(nil)
 
+// CachedGuildIDs は bot が入っているサーバーの ID を、新しい slice に写して返す。
+// State.Guilds は GuildAdd の中で書き換わるため、読み取りロックの中で写す。
+func (c *SessionClient) CachedGuildIDs() []string {
+	c.s.State.RLock()
+	defer c.s.State.RUnlock()
+	ids := make([]string, 0, len(c.s.State.Guilds))
+	for _, g := range c.s.State.Guilds {
+		ids = append(ids, g.ID)
+	}
+	return ids
+}
+
 // CachedGuild はキャッシュのサーバー情報を、bot が使うフィールドだけ写して返す。
+// ボイス状態は、その人が bot かどうかの印 (Member.User.Bot) も写す。印が分からない人は Member を nil のままにする。
 // State.Guild はロックを外してから共有のポインタを返す。discordgo はボイス状態などを State のロックの中で書き換えるため、読み取りロックの中で写す。
 func (c *SessionClient) CachedGuild(guildID string) (*discordgo.Guild, error) {
 	g, err := c.s.State.Guild(guildID)
@@ -43,8 +57,21 @@ func (c *SessionClient) CachedGuild(guildID string) (*discordgo.Guild, error) {
 	for _, r := range g.Roles {
 		cp.Roles = append(cp.Roles, &discordgo.Role{ID: r.ID, Name: r.Name, Permissions: r.Permissions})
 	}
+	// GUILD_CREATE のボイス状態は member を持たないことがあるため、サーバーのメンバーから bot の印を引けるようにする
+	bots := make(map[string]bool, len(g.Members))
+	for _, m := range g.Members {
+		if m != nil && m.User != nil {
+			bots[m.User.ID] = m.User.Bot
+		}
+	}
 	for _, vs := range g.VoiceStates {
-		cp.VoiceStates = append(cp.VoiceStates, &discordgo.VoiceState{GuildID: vs.GuildID, ChannelID: vs.ChannelID, UserID: vs.UserID})
+		cv := &discordgo.VoiceState{GuildID: vs.GuildID, ChannelID: vs.ChannelID, UserID: vs.UserID}
+		if vs.Member != nil && vs.Member.User != nil {
+			cv.Member = &discordgo.Member{User: &discordgo.User{ID: vs.Member.User.ID, Bot: vs.Member.User.Bot}}
+		} else if bot, ok := bots[vs.UserID]; ok {
+			cv.Member = &discordgo.Member{User: &discordgo.User{ID: vs.UserID, Bot: bot}}
+		}
+		cp.VoiceStates = append(cp.VoiceStates, cv)
 	}
 	return cp, nil
 }

@@ -1,11 +1,78 @@
 package utils
 
 import (
+	"slices"
 	"sync"
 	"testing"
 
 	"github.com/bwmarrin/discordgo"
 )
+
+// CachedGuildIDs は bot が入っているサーバーの ID を、入った数だけ返す。
+func TestCachedGuildIDs(t *testing.T) {
+	s, err := discordgo.New("Bot test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"g1", "g2"} {
+		if err := s.State.GuildAdd(&discordgo.Guild{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := NewSessionClient(s)
+
+	got := c.CachedGuildIDs()
+	slices.Sort(got)
+	if want := []string{"g1", "g2"}; !slices.Equal(got, want) {
+		t.Errorf("CachedGuildIDs: got %v, want %v", got, want)
+	}
+}
+
+// CachedGuild のボイス状態は、bot かどうかの印を写す。
+// 印は Member が付いていればそれを、付いていなければ Guild.Members の同じ人を見る。どちらにも無ければ Member は nil のまま。
+func TestCachedGuildCopiesBotFlag(t *testing.T) {
+	const guildID = "g1"
+
+	s, err := discordgo.New("Bot test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.State.GuildAdd(&discordgo.Guild{
+		ID: guildID,
+		Members: []*discordgo.Member{
+			{User: &discordgo.User{ID: "u2", Bot: true}},
+		},
+		VoiceStates: []*discordgo.VoiceState{
+			{GuildID: guildID, ChannelID: "c1", UserID: "u1", Member: &discordgo.Member{User: &discordgo.User{ID: "u1", Bot: true}}},
+			{GuildID: guildID, ChannelID: "c1", UserID: "u2"},
+			{GuildID: guildID, ChannelID: "c1", UserID: "u3"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c := NewSessionClient(s)
+
+	g, err := c.CachedGuild(guildID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.VoiceStates) != 3 {
+		t.Fatalf("ボイス状態の数: got %d, want 3", len(g.VoiceStates))
+	}
+
+	// Member を持つ人 (bot)
+	if vs := g.VoiceStates[0]; vs.Member == nil || vs.Member.User == nil || vs.Member.User.ID != "u1" || !vs.Member.User.Bot {
+		t.Errorf("Member を持つ bot の写しが違う: %+v", vs.Member)
+	}
+	// Member が無く、Guild.Members に bot として居る人
+	if vs := g.VoiceStates[1]; vs.Member == nil || vs.Member.User == nil || vs.Member.User.ID != "u2" || !vs.Member.User.Bot {
+		t.Errorf("Guild.Members から引いた bot の写しが違う: %+v", vs.Member)
+	}
+	// どちらにも無い人は、印が分からないので Member は nil
+	if vs := g.VoiceStates[2]; vs.Member != nil {
+		t.Errorf("印が分からない人の Member は nil のはず: %+v", vs.Member)
+	}
+}
 
 // CachedGuild と CachedChannel は、bot が使うフィールドを State の値と同じ値で写して返す。
 // 写しから落ちたフィールドがあれば、ここで気づけるようにする。接続はしない。

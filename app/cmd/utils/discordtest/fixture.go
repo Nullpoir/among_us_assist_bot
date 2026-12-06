@@ -25,11 +25,19 @@ const (
 	UserAdmin2  = "u-admin2" // ロール RoleAdmin と RoleMute
 	UserPlayer1 = "u-p1"     // ロール RoleMute
 	UserPlayer2 = "u-p2"     // ロール RoleMute
+	UserBot     = "u-bot"    // bot。BotInVoice で使う。メンバーには入れない
 )
 
 // InVoice は指定のチャンネルにいるボイス状態を返す。
 func InVoice(userID, channelID string) *discordgo.VoiceState {
 	return &discordgo.VoiceState{GuildID: GuildID, ChannelID: channelID, UserID: userID}
+}
+
+// BotInVoice は指定のチャンネルにいる bot のボイス状態を返す。Member に bot の印を付ける。
+func BotInVoice(userID, channelID string) *discordgo.VoiceState {
+	vs := InVoice(userID, channelID)
+	vs.Member = &discordgo.Member{User: &discordgo.User{ID: userID, Bot: true}}
+	return vs
 }
 
 // NewFixture は上の表のサーバーを入れた fake を作る。

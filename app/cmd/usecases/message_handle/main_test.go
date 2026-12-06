@@ -319,3 +319,69 @@ func TestHandleMessageConcurrent(t *testing.T) {
 		t.Errorf("最終状態: 拒否が残っている (n が偶数なので解除で終わる)")
 	}
 }
+
+// fakeReceiver は Answer の呼び出しを "ch:yes" の形で記録する。
+type fakeReceiver struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (r *fakeReceiver) Answer(channelID string, yes bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, fmt.Sprintf("%s:%t", channelID, yes))
+}
+
+func (r *fakeReceiver) got() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.calls)
+}
+
+// y / n を自動停止の渡し先に回すことと、m の処理に入らないことを確かめる。
+func TestHandleAnswer(t *testing.T) {
+	cases := []struct {
+		name      string
+		channelID string // 空なら ChannelControl
+		content   string
+		bot       bool
+		nilRecv   bool // true なら渡し先を nil にする
+		want      []string
+	}{
+		{name: "Y1 操作 ch の y", content: "y", want: []string{"c-ctl:true"}},
+		{name: "Y2 大文字と前後の空白", content: " N\n", want: []string{"c-ctl:false"}},
+		{name: "Y3 他の ch の y", channelID: discordtest.ChannelOther, content: "y", want: nil},
+		{name: "Y4 bot の y", content: "y", bot: true, want: nil},
+		{name: "Y5 yes は無視", content: "yes", want: nil},
+		{name: "Y6 渡し先が nil でも panic しない", content: "y", nilRecv: true, want: nil},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &fakeReceiver{}
+			if tc.nilRecv {
+				SetAnswerReceiver(nil)
+			} else {
+				SetAnswerReceiver(r)
+			}
+			t.Cleanup(func() { SetAnswerReceiver(nil) })
+
+			f := discordtest.NewFixture(nil)
+			chID := tc.channelID
+			if chID == "" {
+				chID = discordtest.ChannelControl
+			}
+			handleMessage(f, newMessage(chID, tc.content, tc.bot))
+
+			if got := r.got(); !slices.Equal(got, tc.want) {
+				t.Errorf("渡された応答: got %v, want %v", got, tc.want)
+			}
+			if n := len(f.CallsOf(discordtest.MethodChannelPermissionSet)); n != 0 {
+				t.Errorf("上書きの設定: got %d 件, want 0", n)
+			}
+			if n := len(f.CallsOf(discordtest.MethodChannelMessageSend)); n != 0 {
+				t.Errorf("応答の送信: got %d 件, want 0", n)
+			}
+		})
+	}
+}

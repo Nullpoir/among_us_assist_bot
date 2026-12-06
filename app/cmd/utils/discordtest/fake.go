@@ -5,7 +5,9 @@ package discordtest
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"runtime"
+	"slices"
 	"sync"
 
 	"among_us_assist_bot/cmd/utils"
@@ -15,6 +17,7 @@ import (
 
 // Call.Method に入る値。DiscordClient のメソッド名と同じ。
 const (
+	MethodCachedGuildIDs       = "CachedGuildIDs"
 	MethodCachedGuild          = "CachedGuild"
 	MethodCachedChannel        = "CachedChannel"
 	MethodChannel              = "Channel"
@@ -68,6 +71,15 @@ func (f *Fake) injected(method, id string) error {
 		return err
 	}
 	return f.errs[method+"|"]
+}
+
+// CachedGuildIDs は登録したサーバーの ID を昇順に返す。
+func (f *Fake) CachedGuildIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.calls = append(f.calls, Call{Method: MethodCachedGuildIDs})
+	return slices.Sorted(maps.Keys(f.guilds))
 }
 
 // CachedGuild は注入した失敗を返すか、キャッシュのサーバー情報を返す。
@@ -205,6 +217,18 @@ func (f *Fake) SetOverwrite(channelID string, ow discordgo.PermissionOverwrite) 
 		panic("discordtest: チャンネルが無い: " + channelID)
 	}
 	upsertOverwrite(ch, ow)
+}
+
+// SetVoiceStates はサーバーのボイス状態を、渡した分に置き換える。記録には残さない。サーバーが無ければ panic する。
+func (f *Fake) SetVoiceStates(guildID string, vs ...*discordgo.VoiceState) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	g, ok := f.guilds[guildID]
+	if !ok {
+		panic("discordtest: サーバーが無い: " + guildID)
+	}
+	g.VoiceStates = slices.Clone(vs)
 }
 
 // FailOn は指定したメソッドの呼び出しに失敗を注入する。id が "" なら、そのメソッドの全呼び出しで失敗する。

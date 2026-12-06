@@ -11,5 +11,8 @@ services:
       LOBBY_VC: ${LOBBY_VC}
       MEETING_VC: ${MEETING_VC}
       MUTE_ROLE: ${MUTE_ROLE}
+      # :- は、.env に無くても警告を出さず、空で渡すため
+      ECS_CLUSTER: ${ECS_CLUSTER:-}
+      ECS_SERVICE: ${ECS_SERVICE:-}
     stdin_open: true
     tty: true
