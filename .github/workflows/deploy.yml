@@ -1,6 +1,6 @@
 name: Deploy
 
-# PR では検査と plan を流す。main への push では、検査とイメージの push を並行に流し、両方が通ると apply を流す。
+# PR では検査 2 つと plan を流す。main への push では、検査 2 つとイメージの push を並行に流し、すべて通ると apply を流す。
 # 対象は app・terraform・.terraform-version・この workflow の変更。資料だけの変更では動かない。
 on:
   pull_request:
@@ -32,8 +32,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
-    name: Check
+  # workflow の書き方を検査する。取得スクリプトは版のタグに固定する。
+  actions-lint:
+    name: Actions / Lint
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -42,11 +43,20 @@ jobs:
         with:
           persist-credentials: false
 
-      # workflow の書き方を検査する。取得スクリプトは版のタグに固定する。
       - name: actionlint
         run: |
           bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
           ./actionlint -color
+
+  terraform-lint:
+    name: Terraform / Lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Terraform の版を読む
         id: tfver
@@ -86,8 +96,8 @@ jobs:
         run: tflint --chdir=${{ github.workspace }}/terraform/bootstrap --config=${{ github.workspace }}/terraform/.tflint.hcl
 
   plan:
-    name: Plan
-    needs: check
+    name: Terraform / Plan
+    needs: [actions-lint, terraform-lint]
     # fork からの PR と、準備 (bootstrap) の前の PR では動かさない。
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.AWS_DEPLOY_ROLE_ARN != ''
     runs-on: ubuntu-latest
@@ -136,7 +146,7 @@ jobs:
         run: terraform -chdir=terraform plan -input=false -lock-timeout=5m -no-color
 
   image:
-    name: Image
+    name: Docker / Push
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -166,8 +176,8 @@ jobs:
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
   apply:
-    name: Apply
-    needs: [check, image]
+    name: Terraform / Apply
+    needs: [actions-lint, terraform-lint, image]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

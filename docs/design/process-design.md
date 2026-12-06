@@ -382,7 +382,7 @@ bot は、ECS サービスの `UpdateService` で desiredCount を 0 にして�
 ### 5.6 起動用 Lambda を同じ module に Go で置く
 
 起動用 Lambda は、`app/` の同じ module に別の main package として置く。
-理由は、bot と同じ go.mod と CI (Lint・Test) を使えるためである。
+理由は、bot と同じ go.mod と CI (`Go / Lint`・`Go / Test`) を使えるためである。
 
 ### 5.7 Lambda を arm64 にする
 

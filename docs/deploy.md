@@ -158,9 +158,9 @@ Variables の値は Actions のログに出る。秘密の値は Secrets に置�
 
 ## 5. デプロイの流れ
 
-- PR を作ると、`check` と `plan` が動く。`plan` の結果は Actions のログで確かめる。
-- main に push すると、`check` と `image` が並行に動く。両方が通ると `apply` が動く。
-- 画面の Actions から `workflow_dispatch` で、main の `apply` を流し直せる。
+- PR を作ると、検査の `Actions / Lint` と `Terraform / Lint` が動く。両方が通ると `Terraform / Plan` が動く。plan の結果は Actions のログで確かめる。
+- main に push すると、検査 2 つと `Docker / Push` が並行に動く。すべて通ると `Terraform / Apply` が動く。
+- 画面の Actions から `workflow_dispatch` で、main の `Terraform / Apply` を流し直せる。
 - 対象は `app/**`、`terraform/**`、`.terraform-version`、`.github/workflows/deploy.yml` の変更である。資料だけの変更では動かない。
 
 bot の起動中に、上の対象の変更が main に入ると、bot が入れ替わる (1)。
