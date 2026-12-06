@@ -1,0 +1,30 @@
+name: CI
+
+# docs/ の Markdown の書き方を検査する。Go の CI (ci.yml) と同じく、すべてのブランチへの push で動かす。
+# 対象は docs/・markdownlint の設定・この workflow の変更。Go のコードだけの変更では動かない。
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "docs/**"
+      - ".markdownlint-cli2.jsonc"
+      - ".github/workflows/docs.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  markdown-lint:
+    name: Markdown / Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # ルールの設定は .markdownlint-cli2.jsonc にある。action v25.1.0 は markdownlint-cli2 v0.24.2 を使う
+      # globs の既定はリポジトリ直下の *.md のため、docs/ に限って渡す
+      - uses: DavidAnson/markdownlint-cli2-action@v25
+        with:
+          globs: "docs/**/*.md"

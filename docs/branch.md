@@ -29,8 +29,10 @@
 | 作業ブランチ → `main` (コミットを分けて残したいとき) | rebase | 整形だけのコミットなど、ほかの変更と混ぜたくないコミットを残す。各コミットが単体で CI を通る状態にしておく |
 
 - PR の本文は `.github/pull_request_template.md` に沿って書く
-- マージの条件: CI の `Go / Lint` と `Go / Test` が通っていること
-  - Deploy が動いた PR は、`Actions / Lint`・`Terraform / Lint`・`Terraform / Plan` も通っていること
+- マージの条件: 動いたチェックがすべて通っていること
+  - `app/` か `.github/workflows/ci.yml` を変えた PR は、CI の `Go / Lint` と `Go / Test`
+  - Deploy が動いた PR は、`Actions / Lint`・`Terraform / Lint`・`Terraform / Plan`
+  - `docs/` を変えた PR は、CI の `Markdown / Lint`
 - 1 つの PR は 1 つの目的にする
 
 ## コミットメッセージ
