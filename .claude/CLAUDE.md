@@ -68,6 +68,7 @@ app/
 - Terraform は `terraform/` にある (準備用は `terraform/bootstrap/`、版は `.terraform-version`)
 - workflow は `.github/workflows/deploy.yml` にある
 - 手順は `docs/deploy.md` にある
+- 日々の起動・停止・ログ・費用の確認は `docs/operations.md` にある (AWS のプロファイルは `aus-prd`)
 
 ## ミュート方式（ハイブリッド）
 
