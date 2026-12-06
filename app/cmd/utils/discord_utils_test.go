@@ -35,15 +35,14 @@ func TestSetChannelSpeakPermission(t *testing.T) {
 		return discordgo.PermissionOverwrite{ID: id, Type: discordgo.PermissionOverwriteTypeRole, Allow: allow, Deny: deny}
 	}
 	cases := []struct {
-		name        string
-		ows         []discordgo.PermissionOverwrite // 事前の上書き
-		mute        bool
-		failChannel bool // Channel の REST が失敗する
-		failSet     bool // ChannelPermissionSet が失敗する
-		wantCalls   int
-		wantAllow   int64
-		wantDeny    int64
-		wantErr     bool
+		name      string
+		ows       []discordgo.PermissionOverwrite // 事前の上書き
+		mute      bool
+		failSet   bool // ChannelPermissionSet が失敗する
+		wantCalls int
+		wantAllow int64
+		wantDeny  int64
+		wantErr   bool
 	}{
 		{name: "S1 上書き無し・ミュート", mute: true, wantCalls: 1, wantAllow: 0, wantDeny: S},
 		{name: "S2 上書き無し・解除", mute: false, wantCalls: 0},
@@ -56,7 +55,6 @@ func TestSetChannelSpeakPermission(t *testing.T) {
 		{name: "S9 0/S・ミュート", ows: []discordgo.PermissionOverwrite{roleOW(discordtest.RoleMute, 0, S)}, mute: true, wantCalls: 1, wantAllow: 0, wantDeny: S},
 		{name: "S10 メンバー型の上書きだけ・解除", ows: []discordgo.PermissionOverwrite{{ID: discordtest.RoleMute, Type: discordgo.PermissionOverwriteTypeMember, Deny: S}}, mute: false, wantCalls: 0},
 		{name: "S11 別ロールの上書きだけ・ミュート", ows: []discordgo.PermissionOverwrite{roleOW("r-other", 0, V)}, mute: true, wantCalls: 1, wantAllow: 0, wantDeny: S},
-		{name: "S12 Channel が失敗・ミュート", mute: true, failChannel: true, wantCalls: 0, wantErr: true},
 		{name: "S13 ChannelPermissionSet が失敗・ミュート", mute: true, failSet: true, wantCalls: 1, wantAllow: 0, wantDeny: S, wantErr: true},
 	}
 
@@ -66,14 +64,15 @@ func TestSetChannelSpeakPermission(t *testing.T) {
 			for _, ow := range tc.ows {
 				f.SetOverwrite(discordtest.ChannelMeeting, ow)
 			}
-			if tc.failChannel {
-				f.FailOn(discordtest.MethodChannel, discordtest.ChannelMeeting, errBoom)
-			}
 			if tc.failSet {
 				f.FailOn(discordtest.MethodChannelPermissionSet, "", errBoom)
 			}
+			before, err := f.Channel(discordtest.ChannelMeeting)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-			err := utils.SetChannelSpeakPermission(f, discordtest.ChannelMeeting, discordtest.RoleMute, tc.mute)
+			err = utils.SetChannelSpeakPermission(f, before, discordtest.RoleMute, tc.mute)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("エラー: got %v, want error=%t", err, tc.wantErr)
 			}
@@ -92,10 +91,7 @@ func TestSetChannelSpeakPermission(t *testing.T) {
 				}
 			}
 
-			// RoleMute 以外の上書きは変わらないこと (Channel を失敗させた場合は読めないので飛ばす)
-			if tc.failChannel {
-				return
-			}
+			// RoleMute 以外の上書きは変わらないこと
 			ch, err := f.Channel(discordtest.ChannelMeeting)
 			if err != nil {
 				t.Fatal(err)
@@ -115,18 +111,15 @@ func TestSetChannelSpeakPermission(t *testing.T) {
 
 func TestIsChannelSpeakDenied(t *testing.T) {
 	cases := []struct {
-		name        string
-		ows         []discordgo.PermissionOverwrite
-		failChannel bool
-		want        bool
-		wantErr     bool
+		name string
+		ows  []discordgo.PermissionOverwrite
+		want bool
 	}{
 		{name: "上書き無し", want: false},
 		{name: "0/S は拒否", ows: []discordgo.PermissionOverwrite{{ID: discordtest.RoleMute, Type: discordgo.PermissionOverwriteTypeRole, Deny: S}}, want: true},
 		{name: "0/V は拒否ではない", ows: []discordgo.PermissionOverwrite{{ID: discordtest.RoleMute, Type: discordgo.PermissionOverwriteTypeRole, Deny: V}}, want: false},
 		{name: "S/0 は拒否ではない", ows: []discordgo.PermissionOverwrite{{ID: discordtest.RoleMute, Type: discordgo.PermissionOverwriteTypeRole, Allow: S}}, want: false},
 		{name: "メンバー型の 0/S は対象外", ows: []discordgo.PermissionOverwrite{{ID: discordtest.RoleMute, Type: discordgo.PermissionOverwriteTypeMember, Deny: S}}, want: false},
-		{name: "Channel が失敗", failChannel: true, wantErr: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -134,14 +127,11 @@ func TestIsChannelSpeakDenied(t *testing.T) {
 			for _, ow := range tc.ows {
 				f.SetOverwrite(discordtest.ChannelMeeting, ow)
 			}
-			if tc.failChannel {
-				f.FailOn(discordtest.MethodChannel, discordtest.ChannelMeeting, errBoom)
+			ch, err := f.Channel(discordtest.ChannelMeeting)
+			if err != nil {
+				t.Fatal(err)
 			}
-			got, err := utils.IsChannelSpeakDenied(f, discordtest.ChannelMeeting, discordtest.RoleMute)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("エラー: got %v, want error=%t", err, tc.wantErr)
-			}
-			if got != tc.want {
+			if got := utils.IsChannelSpeakDenied(ch, discordtest.RoleMute); got != tc.want {
 				t.Errorf("got %t, want %t", got, tc.want)
 			}
 		})
@@ -269,6 +259,53 @@ func TestIsUserAdmin(t *testing.T) {
 			}
 		})
 	}
+}
+
+// キャッシュにメンバーがあれば REST を呼ばず、キャッシュのロールで判定することを確かめる。
+func TestIsUserAdminUsesCache(t *testing.T) {
+	cases := []struct {
+		name          string
+		cachedRoles   []string // キャッシュに入れるロール。REST 側のロールとは食い違わせる
+		want          bool
+		wantRESTCalls int
+	}{
+		{name: "キャッシュでは管理者", cachedRoles: []string{discordtest.RoleAdmin}, want: true, wantRESTCalls: 0},
+		{name: "キャッシュではロール無し", cachedRoles: []string{}, want: false, wantRESTCalls: 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := discordtest.NewFixture(nil)
+			// REST 側の UserPlayer1 は RoleMute だけを持つ。キャッシュのロールで判定されれば結果が変わる
+			f.AddCachedMember(discordtest.GuildID, &discordgo.Member{User: &discordgo.User{ID: discordtest.UserPlayer1}, Roles: tc.cachedRoles})
+
+			got, err := utils.IsUserAdmin(f, discordtest.GuildID, discordtest.UserPlayer1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Errorf("got %t, want %t", got, tc.want)
+			}
+			if n := len(f.CallsOf(discordtest.MethodGuildMember)); n != tc.wantRESTCalls {
+				t.Errorf("GuildMember の回数: got %d, want %d", n, tc.wantRESTCalls)
+			}
+		})
+	}
+
+	t.Run("キャッシュの取得が失敗したら REST で判定する", func(t *testing.T) {
+		f := discordtest.NewFixture(nil)
+		f.FailOn(discordtest.MethodCachedMember, "", errBoom)
+
+		got, err := utils.IsUserAdmin(f, discordtest.GuildID, discordtest.UserAdmin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got {
+			t.Errorf("got false, want true")
+		}
+		if n := len(f.CallsOf(discordtest.MethodGuildMember)); n != 1 {
+			t.Errorf("GuildMember の回数: got %d, want 1", n)
+		}
+	})
 }
 
 func TestGetAdminUserIDsInVoiceChannel(t *testing.T) {

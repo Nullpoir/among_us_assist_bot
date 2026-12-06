@@ -4,6 +4,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"among_us_assist_bot/cmd/utils"
@@ -95,18 +96,18 @@ func handleMessage(c utils.DiscordClient, m *discordgo.MessageCreate) {
 		return
 	}
 
-	// 現在のミュート状態を確認
-	isMuted, err := utils.IsChannelSpeakDenied(c, meetingChID, roleID)
+	// 現在のミュート状態を確認する。チャンネルは 1 回だけ取得し、上書きの設定にも使う
+	meetingCh, err := c.Channel(meetingChID)
 	if err != nil {
 		log.Printf("ミュート状態の確認失敗: %v", err)
 		reply(c, m.ChannelID, "システムエラーです。")
 		return
 	}
 
-	newMute := !isMuted
+	newMute := !utils.IsChannelSpeakDenied(meetingCh, roleID)
 
 	start := time.Now()
-	err = utils.SetChannelSpeakPermission(c, meetingChID, roleID, newMute)
+	err = utils.SetChannelSpeakPermission(c, meetingCh, roleID, newMute)
 	if err != nil {
 		log.Printf("パーミッション変更失敗: %v", err)
 		reply(c, m.ChannelID, "ミュート操作に失敗しました。")
@@ -118,11 +119,16 @@ func handleMessage(c utils.DiscordClient, m *discordgo.MessageCreate) {
 	if err != nil {
 		log.Printf("管理者の列挙で失敗: %v", err)
 	}
+	// 管理者のミュートは並行に送り、全員の結果を待ってから応答する
+	var wg sync.WaitGroup
 	for _, uid := range adminIDs {
-		if err := c.GuildMemberMute(m.GuildID, uid, newMute); err != nil {
-			log.Printf("管理者ミュート失敗 %s: %v", uid, err)
-		}
+		wg.Go(func() {
+			if err := c.GuildMemberMute(m.GuildID, uid, newMute); err != nil {
+				log.Printf("管理者ミュート失敗 %s: %v", uid, err)
+			}
+		})
 	}
+	wg.Wait()
 
 	elapsed := time.Since(start)
 	elapsedStr := strconv.FormatFloat(elapsed.Seconds(), 'f', 3, 64) + "s"

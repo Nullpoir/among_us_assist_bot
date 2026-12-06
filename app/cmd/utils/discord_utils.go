@@ -53,13 +53,9 @@ func RoleIDFromName(c DiscordClient, guildID string, roleName string) (string, e
 	return "", fmt.Errorf("ロール '%s' が見つかりません", roleName)
 }
 
-// SetChannelSpeakPermission は指定ロールのSPEAK権限をトグルする
-func SetChannelSpeakPermission(c DiscordClient, channelID string, roleID string, mute bool) error {
-	ch, err := c.Channel(channelID)
-	if err != nil {
-		return fmt.Errorf("チャンネル取得失敗: %w", err)
-	}
-
+// SetChannelSpeakPermission は指定ロールのSPEAK権限をトグルする。
+// ch は呼び出し側が Discord から取得したチャンネルで、既存の上書きを読むのに使う。ここでは取得し直さない。
+func SetChannelSpeakPermission(c DiscordClient, ch *discordgo.Channel, roleID string, mute bool) error {
 	// 既存のpermission overwriteを探す
 	var existingAllow, existingDeny int64
 	found := false
@@ -86,15 +82,19 @@ func SetChannelSpeakPermission(c DiscordClient, channelID string, roleID string,
 		return nil
 	}
 
-	return c.ChannelPermissionSet(channelID, roleID, discordgo.PermissionOverwriteTypeRole, existingAllow, existingDeny)
+	return c.ChannelPermissionSet(ch.ID, roleID, discordgo.PermissionOverwriteTypeRole, existingAllow, existingDeny)
 }
 
 // IsUserAdmin はユーザーがADMINISTRATOR権限を持つかを判定する。
+// メンバーのロールはキャッシュを先に見て、無ければ Discord に問う。
 // 判定できないときは false とエラーを返す。権限が無いときは false と nil を返す。
 func IsUserAdmin(c DiscordClient, guildID string, userID string) (bool, error) {
-	member, err := c.GuildMember(guildID, userID)
+	member, err := c.CachedMember(guildID, userID)
 	if err != nil {
-		return false, fmt.Errorf("メンバー取得失敗: %w", err)
+		member, err = c.GuildMember(guildID, userID)
+		if err != nil {
+			return false, fmt.Errorf("メンバー取得失敗: %w", err)
+		}
 	}
 
 	guild, err := c.CachedGuild(guildID)
@@ -146,18 +146,14 @@ func GetAdminUserIDsInVoiceChannel(c DiscordClient, guildID string, voiceChannel
 	return adminIDs, errors.Join(errs...)
 }
 
-// IsChannelSpeakDenied は現在のミュート状態を確認する
-func IsChannelSpeakDenied(c DiscordClient, channelID string, roleID string) (bool, error) {
-	ch, err := c.Channel(channelID)
-	if err != nil {
-		return false, fmt.Errorf("チャンネル取得失敗: %w", err)
-	}
-
+// IsChannelSpeakDenied は、チャンネルの上書きが指定ロールの SPEAK を拒否しているかを返す。
+// ch は呼び出し側が Discord から取得したチャンネル。上書きが未作成なら false を返す。
+func IsChannelSpeakDenied(ch *discordgo.Channel, roleID string) bool {
 	for _, ow := range ch.PermissionOverwrites {
 		if ow.ID == roleID && ow.Type == discordgo.PermissionOverwriteTypeRole {
-			return (ow.Deny & discordgo.PermissionVoiceSpeak) != 0, nil
+			return (ow.Deny & discordgo.PermissionVoiceSpeak) != 0
 		}
 	}
 
-	return false, nil
+	return false
 }

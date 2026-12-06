@@ -68,12 +68,12 @@ func handleVoice(c utils.DiscordClient, v *discordgo.VoiceStateUpdate) {
 			log.Printf("ロールの取得失敗: %v", err)
 			return
 		}
-		isMuted, err := utils.IsChannelSpeakDenied(c, meetingChID, roleID)
+		meetingCh, err := c.Channel(meetingChID)
 		if err != nil {
 			log.Printf("ミュート状態の確認失敗: %v", err)
 			return
 		}
-		if isMuted {
+		if utils.IsChannelSpeakDenied(meetingCh, roleID) {
 			if err := c.GuildMemberMute(v.GuildID, v.UserID, true); err != nil {
 				log.Printf("管理者ミュート失敗 %s: %v", v.UserID, err)
 			}

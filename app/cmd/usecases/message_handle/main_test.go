@@ -185,7 +185,8 @@ func TestHandleMessage(t *testing.T) {
 					t.Errorf("設定後の SPEAK 拒否: got %t, want %t", got, tc.wantDenySpeak)
 				}
 			}
-			if got := f.MuteLog(); !slices.Equal(got, tc.wantMutes) {
+			// 管理者のミュートは並行に送るため、順序は比べない
+			if got, want := slices.Sorted(slices.Values(f.MuteLog())), slices.Sorted(slices.Values(tc.wantMutes)); !slices.Equal(got, want) {
 				t.Errorf("個別のミュート: got %v, want %v", got, tc.wantMutes)
 			}
 
@@ -236,10 +237,45 @@ func TestHandleMessageRESTCount(t *testing.T) {
 	handleMessage(f, newMessage(discordtest.ChannelControl, "m", false))
 
 	want := map[string]int{
-		discordtest.MethodChannel:              2,
+		discordtest.MethodChannel:              1,
 		discordtest.MethodChannelPermissionSet: 1,
 		discordtest.MethodGuildMember:          10,
 		discordtest.MethodGuildMemberMute:      0,
+	}
+	for method, n := range want {
+		if got := len(f.CallsOf(method)); got != n {
+			t.Errorf("%s の回数: got %d, want %d", method, got, n)
+		}
+	}
+}
+
+// メンバーがキャッシュにあれば、会議 VC の人数によらず REST の回数が変わらないことを確かめる。
+func TestHandleMessageRESTCountWithCachedMembers(t *testing.T) {
+	const people = 10
+	var voice []*discordgo.VoiceState
+	for i := 0; i < people; i++ {
+		voice = append(voice, discordtest.InVoice(fmt.Sprintf("u-n%d", i), discordtest.ChannelMeeting))
+	}
+	voice = append(voice, discordtest.InVoice(discordtest.UserAdmin, discordtest.ChannelMeeting))
+	f := discordtest.NewFixture(nil, voice...)
+	for i := 0; i < people; i++ {
+		f.AddCachedMember(discordtest.GuildID, &discordgo.Member{
+			User:  &discordgo.User{ID: fmt.Sprintf("u-n%d", i)},
+			Roles: []string{discordtest.RoleMute},
+		})
+	}
+	f.AddCachedMember(discordtest.GuildID, &discordgo.Member{
+		User:  &discordgo.User{ID: discordtest.UserAdmin},
+		Roles: []string{discordtest.RoleAdmin},
+	})
+
+	handleMessage(f, newMessage(discordtest.ChannelControl, "m", false))
+
+	want := map[string]int{
+		discordtest.MethodChannel:              1,
+		discordtest.MethodChannelPermissionSet: 1,
+		discordtest.MethodGuildMember:          0,
+		discordtest.MethodGuildMemberMute:      1,
 	}
 	for method, n := range want {
 		if got := len(f.CallsOf(method)); got != n {
@@ -311,11 +347,11 @@ func TestHandleMessageConcurrent(t *testing.T) {
 		}
 	}
 
-	denied, err := utils.IsChannelSpeakDenied(f, discordtest.ChannelMeeting, discordtest.RoleMute)
+	ch, err := f.Channel(discordtest.ChannelMeeting)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if denied {
+	if utils.IsChannelSpeakDenied(ch, discordtest.RoleMute) {
 		t.Errorf("最終状態: 拒否が残っている (n が偶数なので解除で終わる)")
 	}
 }
