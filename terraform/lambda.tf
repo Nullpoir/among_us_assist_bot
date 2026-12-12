@@ -18,6 +18,10 @@ resource "aws_lambda_function" "boot" {
   timeout     = 5
   memory_size = 128
 
+  # 同時に動く数の上限。Function URL に大量の要求が来ても、実行とログの量をこの数で抑える。
+  # 上限を超えた要求は Lambda が実行せずに拒否する。/boot-hiyori は同時に 2 件あれば足りる。
+  reserved_concurrent_executions = 2
+
   # AWS_REGION は Lambda の予約変数で、Lambda が自動で入れる。ここには書かない。
   environment {
     variables = {

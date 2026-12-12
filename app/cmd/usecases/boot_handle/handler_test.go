@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -45,15 +46,24 @@ const (
 	testTimeTag = "1700000000"
 )
 
+// testNow は testTimeTag と同じ時刻。テストの Handler はこの時刻を今として署名の時刻と比べる。
+var testNow = time.Unix(1700000000, 0)
+
 // signed は Discord と同じ規則 (timestamp + body の Ed25519 署名) で署名した要求を作る。
 func signed(t *testing.T, priv ed25519.PrivateKey, body string, headerNames [2]string) events.LambdaFunctionURLRequest {
 	t.Helper()
-	sig := hex.EncodeToString(ed25519.Sign(priv, []byte(testTimeTag+body)))
+	return signedAt(t, priv, body, headerNames, testTimeTag)
+}
+
+// signedAt は timestamp を指定して署名した要求を作る。
+func signedAt(t *testing.T, priv ed25519.PrivateKey, body string, headerNames [2]string, timestamp string) events.LambdaFunctionURLRequest {
+	t.Helper()
+	sig := hex.EncodeToString(ed25519.Sign(priv, []byte(timestamp+body)))
 	return events.LambdaFunctionURLRequest{
 		Body: body,
 		Headers: map[string]string{
 			headerNames[0]: sig,
-			headerNames[1]: testTimeTag,
+			headerNames[1]: timestamp,
 		},
 	}
 }
@@ -72,7 +82,7 @@ func newKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 func newHandler(t *testing.T, svc ServiceController) (*Handler, ed25519.PrivateKey) {
 	t.Helper()
 	pub, priv := newKey(t)
-	return &Handler{PublicKey: pub, Service: svc}, priv
+	return &Handler{PublicKey: pub, Service: svc, Now: func() time.Time { return testNow }}, priv
 }
 
 // content は応答の JSON から message の本文を取り出す。
@@ -152,6 +162,59 @@ func TestHandleRejectsTamperedBody(t *testing.T) {
 
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("status = %d, 401 を期待", resp.StatusCode)
+	}
+}
+
+// unixTag は testNow から d ずらした時刻を X-Signature-Timestamp の形 (Unix 秒) で返す。
+func unixTag(d time.Duration) string {
+	return strconv.FormatInt(testNow.Add(d).Unix(), 10)
+}
+
+func TestHandleSignatureTimestampWindow(t *testing.T) {
+	tests := []struct {
+		name       string
+		timestamp  string
+		wantStatus int
+	}{
+		{"5 分前は受け付ける", unixTag(-maxSignatureSkew), http.StatusOK},
+		{"5 分後は受け付ける", unixTag(maxSignatureSkew), http.StatusOK},
+		{"5 分 1 秒前は拒否する", unixTag(-maxSignatureSkew - time.Second), http.StatusUnauthorized},
+		{"5 分 1 秒後は拒否する", unixTag(maxSignatureSkew + time.Second), http.StatusUnauthorized},
+		{"1 日前は拒否する", unixTag(-24 * time.Hour), http.StatusUnauthorized},
+		{"整数でない時刻は拒否する", "not-a-number", http.StatusUnauthorized},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &fakeService{counts: ecsservice.Counts{Desired: 0}}
+			h, priv := newHandler(t, svc)
+
+			resp := mustHandle(t, h, signedAt(t, priv, bootBody, lowerHeaders, tt.timestamp))
+
+			if resp.StatusCode != tt.wantStatus {
+				t.Fatalf("status = %d, %d を期待", resp.StatusCode, tt.wantStatus)
+			}
+			if tt.wantStatus != http.StatusOK && (svc.countCalls != 0 || len(svc.setCalls) != 0) {
+				t.Fatalf("拒否したのに ECS を呼んだ: counts=%d set=%v", svc.countCalls, svc.setCalls)
+			}
+		})
+	}
+}
+
+func TestHandleUsesTimeNowWhenNowIsNil(t *testing.T) {
+	svc := &fakeService{}
+	pub, priv := newKey(t)
+	h := &Handler{PublicKey: pub, Service: svc}
+
+	// testTimeTag は 2023 年の時刻のため、実際の今と比べると古すぎて拒否される
+	resp := mustHandle(t, h, signed(t, priv, pingBody, lowerHeaders))
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("古い時刻で status = %d, 401 を期待", resp.StatusCode)
+	}
+
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	resp = mustHandle(t, h, signedAt(t, priv, pingBody, lowerHeaders, now))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("今の時刻で status = %d, 200 を期待", resp.StatusCode)
 	}
 }
 

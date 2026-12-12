@@ -39,6 +39,8 @@ NAT とロードバランサーは置かない。
   - 金額は `terraform/variables.tf` の `budget_limit_usd` の既定値で決まる。workflow は渡さない。
   - 変えるときは既定値を直して apply する。
   - 判定はアカウント全体の費用で行う。同じアカウントのほかの費用も含むため、bot が止まっていても通知が届くことがある。
+- 起動用 Lambda の同時実行は 2 件に予約する。Function URL に大量の要求が来ても、実行とログの量はこの上限で止まる。
+- 起動用 Lambda は、署名の時刻が前後 5 分を超えた要求を拒否する。
 
 ### 1.4 残るリスク
 
@@ -248,5 +250,11 @@ aws cloudtrail lookup-events --region ap-northeast-1 --lookup-attributes Attribu
 | 最初のサービス作成でサービスリンクロールのエラー | ジョブを再実行する |
 | Endpoint の保存に失敗する | Lambda のログと `DISCORD_PUBLIC_KEY` を確かめる |
 | `/boot-hiyori` が表示されない | bot の招待に `applications.commands` が含まれるか確かめる |
+| apply が `UnreservedConcurrentExecution` の最小値 10 を理由に止まる | アカウントの同時実行の上限が 10 である (2)。Service Quotas で上限の引き上げを申請し、通った後にジョブを再実行する |
 
 (1) apply は通り、実行したときに初めて失敗する。5:00 の停止の失敗は通知されないため、V7 で確かめる。
+(2) 予約しない分を 10 以上残す決まりがあるため、上限が 10 だと予約を 1 件も置けない。上限は次のコマンドの `ConcurrentExecutions` で確かめる。
+
+```bash
+aws lambda get-account-settings --region ap-northeast-1 --query AccountLimit
+```
