@@ -9,9 +9,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	"among_us_assist_bot/cmd/utils/ecsservice"
@@ -34,6 +36,10 @@ const (
 // ecsTimeout は ECS の呼び出しの上限。Discord の応答期限 (3 秒) から余裕を取った値。テストで差し替える。
 var ecsTimeout = 2 * time.Second
 
+// maxSignatureSkew は署名の時刻 (X-Signature-Timestamp) と今の時刻の差の上限。
+// 盗み見た正規の要求を後から送り直す再送を、この時間の外では受け付けない。
+const maxSignatureSkew = 5 * time.Minute
+
 // ServiceController は boot が使う ECS の操作。*ecsservice.Service が満たす。
 type ServiceController interface {
 	Counts(ctx context.Context) (ecsservice.Counts, error)
@@ -44,6 +50,8 @@ type ServiceController interface {
 type Handler struct {
 	PublicKey ed25519.PublicKey
 	Service   ServiceController
+	// Now は署名の時刻と比べる今の時刻を返す。nil なら time.Now を使う。テストで差し替える。
+	Now func() time.Time
 }
 
 // Command は /boot-hiyori の定義を返す。全員が使え、サーバー内だけで使える。
@@ -84,8 +92,8 @@ func (h *Handler) Handle(ctx context.Context, req events.LambdaFunctionURLReques
 		body = b
 	}
 
-	if !h.verify(req.Headers, body) {
-		log.Println("署名の検証に失敗")
+	if err := h.verify(req.Headers, body); err != nil {
+		log.Printf("署名の検証に失敗: %v", err)
 		return textResponse(http.StatusUnauthorized, "invalid request signature"), nil
 	}
 
@@ -110,20 +118,39 @@ func (h *Handler) Handle(ctx context.Context, req events.LambdaFunctionURLReques
 	return textResponse(http.StatusBadRequest, "unknown interaction"), nil
 }
 
-// verify は Discord の Ed25519 署名を検証する。
+// verify は Discord の Ed25519 署名を検証し、続けて署名の時刻が古すぎないかを確かめる。
+// discordgo.VerifyInteraction は署名だけを見て、時刻の新しさは見ないため、ここで確かめる。
 // ヘッダーは Function URL が小文字で渡すが、Header.Set が正規化するため大小を問わない。
-func (h *Handler) verify(headers map[string]string, body []byte) bool {
+func (h *Handler) verify(headers map[string]string, body []byte) error {
 	if len(h.PublicKey) != ed25519.PublicKeySize {
-		return false
+		return errors.New("公開鍵の長さが不正")
 	}
 	r, err := http.NewRequest(http.MethodPost, "/", bytes.NewReader(body))
 	if err != nil {
-		return false
+		return fmt.Errorf("要求の組み立てに失敗: %w", err)
 	}
 	for k, v := range headers {
 		r.Header.Set(k, v)
 	}
-	return discordgo.VerifyInteraction(r, h.PublicKey)
+	if !discordgo.VerifyInteraction(r, h.PublicKey) {
+		return errors.New("署名が一致しない")
+	}
+
+	// 署名が通ったので、時刻の値は Discord が付けたものである。
+	ts := r.Header.Get("X-Signature-Timestamp")
+	sec, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil {
+		return fmt.Errorf("署名の時刻が整数ではない: %q", ts)
+	}
+	now := time.Now
+	if h.Now != nil {
+		now = h.Now
+	}
+	skew := now().Sub(time.Unix(sec, 0))
+	if skew > maxSignatureSkew || skew < -maxSignatureSkew {
+		return fmt.Errorf("署名の時刻が今と %v ずれている (上限 %v)", skew.Round(time.Second), maxSignatureSkew)
+	}
+	return nil
 }
 
 // boot は ECS の desiredCount を見て、応答の文言を返す。
